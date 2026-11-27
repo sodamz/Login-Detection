@@ -1,0 +1,40 @@
+# Maven 빌드 결과
+target/
+*.class
+
+# IntelliJ / VS Code / Eclipse
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+.classpath
+.project
+.settings/
+bin/
+
+# 환경변수 및 비밀 설정
+.env
+.env.*
+!.env.example
+application-local.properties
+application-local.yml
+application-local.yaml
+application-secret.properties
+application-secret.yml
+application-secret.yaml
+src/main/resources/application.properties
+
+# 로그
+logs/
+*.log
+
+# 머신러닝 데이터 및 학습 모델
+data/
+models/
+*.ser
+
+# 운영체제 임시 파일
+.DS_Store
+Thumbs.db
+Desktop.ini

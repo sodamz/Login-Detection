@@ -1,0 +1,102 @@
+package com.example.login_detection.entity;
+
+import jakarta.persistence.*;
+
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+
+@Entity
+@Table(
+        name = "login_attempts",
+        indexes = {
+                @Index(
+                        name = "idx_login_attempt_email_time",
+                        columnList = "email, attempted_at"
+                )
+        }
+)
+public class LoginAttempt {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, length = 100)
+    private String email;
+
+    @Column(name = "ip_address", nullable = false, length = 45)
+    private String ipAddress;
+
+    @Column(name = "user_agent", nullable = false, length = 1000)
+    private String userAgent;
+
+    @Column(nullable = false)
+    private boolean success;
+
+    @Enumerated(EnumType.STRING)
+    @Column(
+            name = "trust_status",
+            nullable = false,
+            length = 20,
+            columnDefinition = "varchar(20)"
+    )
+    private TrustStatus trustStatus = TrustStatus.UNVERIFIED;
+
+    @Column(name = "attempted_at", nullable = false, updatable = false)
+    private LocalDateTime attemptedAt;
+
+    protected LoginAttempt() {
+    }
+
+    public LoginAttempt(
+            String email,
+            String ipAddress,
+            String userAgent,
+            boolean success
+    ) {
+        this.email = email;
+        this.ipAddress = ipAddress;
+        this.userAgent = userAgent;
+        this.success = success;
+        this.trustStatus = TrustStatus.UNVERIFIED;
+        this.attemptedAt = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public String getIpAddress() {
+        return ipAddress;
+    }
+
+    public String getUserAgent() {
+        return userAgent;
+    }
+
+    public boolean isSuccess() {
+        return success;
+    }
+
+    public TrustStatus getTrustStatus() {
+        return trustStatus;
+    }
+
+    public LocalDateTime getAttemptedAt() {
+        return attemptedAt;
+    }
+
+    public void markVerified() {
+        if (!success || trustStatus != TrustStatus.UNVERIFIED) {
+            throw new IllegalStateException(
+                    "검증 가능한 로그인 기록이 아닙니다."
+            );
+        }
+
+        this.trustStatus = TrustStatus.VERIFIED;
+    }
+}
