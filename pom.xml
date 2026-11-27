@@ -73,6 +73,19 @@
 	</dependencies>
 
 	<build>
+		<resources>
+			<resource>
+				<directory>src/main/resources</directory>
+				<filtering>true</filtering>
+			</resource>
+			<resource>
+				<directory>data</directory>
+				<targetPath>ml</targetPath>
+				<includes>
+					<include>synthetic-v1-8412130074220791819/train.csv</include>
+				</includes>
+			</resource>
+		</resources>
 		<plugins>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>

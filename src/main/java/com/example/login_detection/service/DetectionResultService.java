@@ -3,6 +3,7 @@ package com.example.login_detection.service;
 import com.example.login_detection.dto.LoginFeaturesResponse;
 import com.example.login_detection.dto.RuleDetectionResponse;
 import com.example.login_detection.entity.DetectionResult;
+import com.example.login_detection.ml.LoginMlScorer;
 import com.example.login_detection.repository.DetectionResultRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,15 +15,18 @@ public class DetectionResultService {
 
     private final LoginFeatureService loginFeatureService;
     private final RuleDetectionService ruleDetectionService;
+    private final LoginMlScorer loginMlScorer;
     private final DetectionResultRepository detectionResultRepository;
 
     public DetectionResultService(
             LoginFeatureService loginFeatureService,
             RuleDetectionService ruleDetectionService,
+            LoginMlScorer loginMlScorer,
             DetectionResultRepository detectionResultRepository
     ) {
         this.loginFeatureService = loginFeatureService;
         this.ruleDetectionService = ruleDetectionService;
+        this.loginMlScorer = loginMlScorer;
         this.detectionResultRepository = detectionResultRepository;
     }
 
@@ -54,9 +58,11 @@ public class DetectionResultService {
         RuleDetectionResponse result =
                 ruleDetectionService.evaluate(features);
 
+        LoginMlScorer.Assessment ml = loginMlScorer.assess(features);
+
         DetectionResult saved =
                 detectionResultRepository.saveAndFlush(
-                        new DetectionResult(email, result)
+                        new DetectionResult(email, result, ml)
                 );
 
         return Map.of(

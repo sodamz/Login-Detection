@@ -2,6 +2,7 @@ package com.example.login_detection.entity;
 
 import com.example.login_detection.dto.LoginFeaturesResponse;
 import com.example.login_detection.dto.RuleDetectionResponse;
+import com.example.login_detection.ml.LoginMlScorer;
 import jakarta.persistence.*;
 
 import java.time.LocalDateTime;
@@ -75,12 +76,23 @@ public class DetectionResult {
     @Column(name = "analyzed_at", nullable = false, updatable = false)
     private LocalDateTime analyzedAt;
 
+    @Column(name = "ml_model_version", length = 80)
+    private String mlModelVersion;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "ml_status", length = 30)
+    private LoginMlScorer.Status mlStatus;
+
+    @Column(name = "ml_score")
+    private Double mlScore;
+
     protected DetectionResult() {
     }
 
     public DetectionResult(
             String email,
-            RuleDetectionResponse result
+            RuleDetectionResponse result,
+            LoginMlScorer.Assessment ml
     ) {
         LoginFeaturesResponse features = result.features();
 
@@ -103,6 +115,9 @@ public class DetectionResult {
         this.newIp = features.newIp();
         this.newUserAgent = features.newUserAgent();
 
+        this.mlModelVersion = ml.modelVersion();
+        this.mlStatus = ml.status();
+        this.mlScore = ml.score();
         this.analyzedAt = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
     }
 
