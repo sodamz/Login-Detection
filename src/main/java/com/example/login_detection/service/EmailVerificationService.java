@@ -33,6 +33,7 @@ public class EmailVerificationService {
     private final LoginAttemptRepository attemptRepository;
     private final PasswordEncoder passwordEncoder;
     private final TransactionTemplate transactionTemplate;
+    private final LoginEmailFailureHistory failureHistory;
 
     private final SecureRandom random = new SecureRandom();
 
@@ -44,7 +45,8 @@ public class EmailVerificationService {
             UserRepository userRepository,
             LoginAttemptRepository attemptRepository,
             PasswordEncoder passwordEncoder,
-            PlatformTransactionManager transactionManager
+            PlatformTransactionManager transactionManager,
+            LoginEmailFailureHistory failureHistory
     ) {
         this.emailService = emailService;
         this.userRepository = userRepository;
@@ -52,6 +54,7 @@ public class EmailVerificationService {
         this.passwordEncoder = passwordEncoder;
         this.transactionTemplate =
                 new TransactionTemplate(transactionManager);
+        this.failureHistory = failureHistory;
     }
 
     public synchronized void send(
@@ -129,6 +132,7 @@ public class EmailVerificationService {
         state.challenge = new Challenge(
                 attemptId,
                 sessionId,
+                user.getId(),
                 codeHash,
                 expiresAt
         );
@@ -174,15 +178,14 @@ public class EmailVerificationService {
             );
         }
 
-        boolean correct = code != null
-                && code.matches("[0-9]{6}")
-                && passwordEncoder.matches(
-                        code,
-                        challenge.codeHash()
-                );
+        boolean validFormat = code != null && code.matches("[0-9]{6}");
+        boolean correct = validFormat && passwordEncoder.matches(code, challenge.codeHash());
 
         if (!correct) {
             state.failedCount++;
+            if (validFormat) {
+                failureHistory.record(challenge.accountId(), now);
+            }
 
             if (state.failedCount >= 5) {
                 state.challenge = null;
@@ -286,6 +289,7 @@ public class EmailVerificationService {
     private record Challenge(
             Long attemptId,
             String sessionId,
+            Long accountId,
             String codeHash,
             Instant expiresAt
     ) {

@@ -14,12 +14,12 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 
 import java.io.IOException;
 import java.util.List;
@@ -44,17 +44,15 @@ public class SecurityConfig {
                     );
 
             // 비밀번호 확인만으로는 보호된 API에 접근할 수 없음
-            return User.withUsername(user.getEmail())
-                    .password(user.getPassword())
-                    .authorities("PASSWORD_CHECKED")
-                    .build();
+            return new AccountPrincipal(user);
         };
     }
 
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
-            LoginAttemptService loginAttemptService
+            LoginAttemptService loginAttemptService,
+            UserRepository userRepository
     ) throws Exception {
 
         var contextRepository =
@@ -64,6 +62,7 @@ public class SecurityConfig {
                 .securityContext(context -> context
                         .securityContextRepository(contextRepository)
                 )
+                .addFilterAfter(new AccountSessionFilter(userRepository), SecurityContextHolderFilter.class)
 
                 // CSRF 보호는 기본 설정대로 유지
                 .authorizeHttpRequests(auth -> auth

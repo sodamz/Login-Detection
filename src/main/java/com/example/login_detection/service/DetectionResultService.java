@@ -6,7 +6,6 @@ import com.example.login_detection.ml.LoginMlScorer;
 import com.example.login_detection.repository.DetectionResultRepository;
 import com.example.login_detection.service.LoginFeatureService.DetectionFeatures;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
 
@@ -17,27 +16,28 @@ public class DetectionResultService {
     private final RuleDetectionService ruleDetectionService;
     private final LoginMlScorer loginMlScorer;
     private final DetectionResultRepository detectionResultRepository;
+    private final LoginEmailFailureHistory loginEmailFailureHistory;
 
     public DetectionResultService(
             LoginFeatureService loginFeatureService,
             RuleDetectionService ruleDetectionService,
             LoginMlScorer loginMlScorer,
-            DetectionResultRepository detectionResultRepository
+            DetectionResultRepository detectionResultRepository,
+            LoginEmailFailureHistory loginEmailFailureHistory
     ) {
         this.loginFeatureService = loginFeatureService;
         this.ruleDetectionService = ruleDetectionService;
         this.loginMlScorer = loginMlScorer;
         this.detectionResultRepository = detectionResultRepository;
+        this.loginEmailFailureHistory = loginEmailFailureHistory;
     }
 
     // 기존 수동 저장 API에서 사용
-    @Transactional
     public Map<String, Object> analyzeAndSaveLatest(String email) {
         return saveResult(email, loginFeatureService.getLatestDetectionFeatures(email));
     }
 
     // 로그인 직후 해당 기록 ID로 자동 분석
-    @Transactional
     public Map<String, Object> analyzeAndSave(
             String email,
             Long attemptId
@@ -53,13 +53,16 @@ public class DetectionResultService {
         RuleDetectionResponse result =
                 ruleDetectionService.evaluate(features);
 
+        Long otherAccounts = detection.otherAccountsFailedSameIp();
+        Long otpFailures = otherAccounts == null ? null
+                : loginEmailFailureHistory.countBefore(email, features.attemptedAt());
         LoginMlScorer.Assessment ml = loginMlScorer.assess(features);
         LoginMlScorer.Assessment behaviorMl =
-                loginMlScorer.assessBehavior(features, detection.otherAccountsFailedSameIp());
+                loginMlScorer.assessBehavior(features, otherAccounts, otpFailures);
 
         DetectionResult saved =
                 detectionResultRepository.saveAndFlush(
-                        new DetectionResult(email, result, ml, behaviorMl, detection.otherAccountsFailedSameIp())
+                        new DetectionResult(email, result, ml, behaviorMl, otherAccounts, otpFailures)
                 );
 
         return Map.of(

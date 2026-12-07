@@ -43,10 +43,12 @@ public class LoginFeatureService {
         return calculate(findAttempt(email, attemptId));
     }
 
+    @Transactional(readOnly = true)
     DetectionFeatures getLatestDetectionFeatures(String email) {
         return calculateForDetection(findLatestAttempt(email));
     }
 
+    @Transactional(readOnly = true)
     DetectionFeatures getDetectionFeatures(String email, Long attemptId) {
         return calculateForDetection(findAttempt(email, attemptId));
     }

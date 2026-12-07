@@ -29,6 +29,9 @@ public class User {
     @Column(nullable = false, length = 100)
     private String password;
 
+    @Column(name = "security_revision")
+    private Long securityRevision;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -63,6 +66,20 @@ public class User {
 
     public String getPassword() {
         return password;
+    }
+
+    public long getSecurityRevision() {
+        return securityRevision == null ? 0 : securityRevision;
+    }
+
+    public void changePassword(String passwordHash) {
+        password = passwordHash;
+        securityRevision = getSecurityRevision() + 1;
+    }
+
+    public void changeEmail(String address) {
+        email = address;
+        securityRevision = getSecurityRevision() + 1;
     }
 
     public LocalDateTime getCreatedAt() {

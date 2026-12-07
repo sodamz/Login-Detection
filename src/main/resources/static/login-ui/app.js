@@ -11,6 +11,14 @@ const verifyCode = byId("verify-code");
 const historyList = byId("history-list");
 const historyMessage = byId("history-message");
 const historyRefresh = byId("history-refresh");
+const accountChangeTabs = [...document.querySelectorAll("[data-account-change]")];
+const sendPasswordChangeCode = byId("send-password-change-code");
+const passwordChangeForm = byId("password-change-form");
+const emailChangeForms = [
+  byId("email-change-request-form"),
+  byId("email-change-current-form"),
+  byId("email-change-confirm-form"),
+];
 const dateFormat = new Intl.DateTimeFormat("ko-KR", {
   dateStyle: "medium",
   timeStyle: "short",
@@ -34,6 +42,8 @@ let busy = false;
 let currentScreen;
 let pendingEmail = "";
 let memberRequest;
+let memberEmail = "";
+let newMemberEmail = "";
 
 function showNotice(message, tone = "info") {
   notice.textContent = message;
@@ -48,6 +58,8 @@ function showScreen(id, { email = "", focus = true } = {}) {
     pendingEmail = "";
   }
   if (currentScreen === "done" && id !== "done") clearMemberStatus();
+  if (currentScreen === "account-settings" && id !== "account-settings") resetAccountSettings();
+  if (id !== "done" && id !== "account-settings") memberEmail = "";
   currentScreen = id;
   content.dataset.screen = id;
   byId("loading").hidden = true;
@@ -63,8 +75,9 @@ function showScreen(id, { email = "", focus = true } = {}) {
     verifyCode.disabled = false;
   }
   if (id === "done") {
-    byId("account-email").textContent = email;
-    byId("account-identity").hidden = !email;
+    memberEmail = email || memberEmail;
+    byId("account-email").textContent = memberEmail;
+    byId("account-identity").hidden = !memberEmail;
     byId("account").hidden = false;
     refreshMemberStatus();
   }
@@ -81,6 +94,45 @@ function clearMemberStatus() {
   byId("account-email").textContent = "";
   byId("member-session-mfa").hidden = true;
   byId("member-mfa-status").textContent = "";
+}
+
+function showAccountChange(action) {
+  for (const tab of accountChangeTabs) {
+    const selected = tab.dataset.accountChange === action;
+    tab.setAttribute("aria-pressed", String(selected));
+    byId(tab.getAttribute("aria-controls")).hidden = !selected;
+  }
+}
+
+function showEmailChangeStep(index, { focus = true } = {}) {
+  for (const [step, form] of emailChangeForms.entries()) form.hidden = step !== index;
+  byId("restart-email-change").hidden = index === 0;
+  if (focus) emailChangeForms[index].querySelector("input").focus();
+}
+
+function resetPasswordChange() {
+  passwordChangeForm.reset();
+  passwordChangeForm.hidden = true;
+  sendPasswordChangeCode.textContent = "현재 이메일로 인증번호 받기";
+}
+
+function resetEmailChange() {
+  for (const form of emailChangeForms) form.reset();
+  newMemberEmail = "";
+  showEmailChangeStep(0, { focus: false });
+}
+
+function resetAccountSettings() {
+  resetPasswordChange();
+  resetEmailChange();
+  showAccountChange("password");
+}
+
+function finishAccountChange(email, message) {
+  byId("login-form").reset();
+  byId("login-email").value = email;
+  showScreen("login");
+  showNotice(message);
 }
 
 function renderHistory(attempts, currentAttempt) {
@@ -194,7 +246,7 @@ async function run(action, fallback, messages = {}) {
     await action();
   } catch (error) {
     const expected = error instanceof ApiError;
-    if (expected && error.status === 401 && (currentScreen === "mfa" || currentScreen === "done")) {
+    if (expected && error.status === 401 && ["mfa", "done", "account-settings"].includes(currentScreen)) {
       showScreen("login");
       showNotice("로그인 세션이 만료됐어요. 다시 로그인해 주세요.", "error");
     } else {
@@ -216,6 +268,93 @@ for (const button of tabs) {
 
 historyRefresh.addEventListener("click", () => {
   if (!busy && !memberRequest) refreshMemberStatus();
+});
+
+byId("open-account-settings").addEventListener("click", () => showScreen("account-settings"));
+byId("close-account-settings").addEventListener("click", () => showScreen("done"));
+
+for (const tab of accountChangeTabs) {
+  tab.addEventListener("click", () => {
+    showAccountChange(tab.dataset.accountChange);
+    showNotice("");
+  });
+}
+
+sendPasswordChangeCode.addEventListener("click", () => {
+  run(async () => {
+    const result = await post("/account/password/send");
+    if (result?.status !== "CODE_SENT") throw new Error("Unexpected code response");
+    resetEmailChange();
+    sendPasswordChangeCode.textContent = "인증번호 다시 받기";
+    passwordChangeForm.hidden = false;
+    byId("password-change-code").value = "";
+    byId("password-change-code").focus();
+    showNotice("현재 이메일로 인증번호를 보냈어요.");
+  }, "인증번호를 보내지 못했어요. 잠시 후 다시 시도해 주세요.");
+});
+
+passwordChangeForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const { code, newPassword, confirmation } = Object.fromEntries(new FormData(passwordChangeForm));
+  if (newPassword !== confirmation) {
+    showNotice("새 비밀번호와 비밀번호 확인이 일치하지 않아요.", "error");
+    byId("confirm-account-password").focus();
+    return;
+  }
+  if (new TextEncoder().encode(newPassword).length > 72) {
+    showNotice("비밀번호는 UTF-8 기준 72바이트 이내로 입력해 주세요.", "error");
+    byId("new-account-password").focus();
+    return;
+  }
+
+  run(async () => {
+    const result = await post("/account/password/change", { code, newPassword });
+    if (result?.status !== "RELOGIN_REQUIRED") throw new Error("Unexpected change response");
+    finishAccountChange(memberEmail, "비밀번호가 바뀌었어요. 새 비밀번호로 로그인해 주세요.");
+  }, "비밀번호를 변경하지 못했어요. 인증번호를 확인해 주세요.");
+});
+
+emailChangeForms[0].addEventListener("submit", (event) => {
+  event.preventDefault();
+  const newEmail = byId("new-account-email").value.trim();
+  run(async () => {
+    const result = await post("/account/email/send", { newEmail });
+    if (result?.status !== "CURRENT_EMAIL_CODE_SENT") throw new Error("Unexpected code response");
+    resetPasswordChange();
+    newMemberEmail = newEmail;
+    showEmailChangeStep(1);
+    showNotice("현재 이메일로 인증번호를 보냈어요.");
+  }, "인증번호를 보내지 못했어요. 새 이메일을 확인해 주세요.");
+});
+
+emailChangeForms[1].addEventListener("submit", (event) => {
+  event.preventDefault();
+  const code = byId("current-email-change-code").value;
+  run(async () => {
+    const result = await post("/account/email/verify-current", { code });
+    if (result?.status !== "NEW_EMAIL_CODE_SENT") throw new Error("Unexpected verification response");
+    emailChangeForms[1].reset();
+    showEmailChangeStep(2);
+    showNotice(`${newMemberEmail}로 인증번호를 보냈어요.`);
+  }, "현재 이메일을 인증하지 못했어요. 인증번호를 확인해 주세요.");
+});
+
+emailChangeForms[2].addEventListener("submit", (event) => {
+  event.preventDefault();
+  const code = byId("new-email-change-code").value;
+  run(async () => {
+    const result = await post("/account/email/change", { code });
+    if (result?.status !== "RELOGIN_REQUIRED") throw new Error("Unexpected change response");
+    finishAccountChange(newMemberEmail, "이메일이 바뀌었어요. 새 이메일로 로그인해 주세요.");
+  }, "이메일을 변경하지 못했어요. 인증번호를 확인해 주세요.");
+});
+
+byId("restart-email-change").addEventListener("click", () => {
+  emailChangeForms[1].reset();
+  emailChangeForms[2].reset();
+  newMemberEmail = "";
+  showEmailChangeStep(0);
+  showNotice("");
 });
 
 for (const button of document.querySelectorAll("[data-password]")) {

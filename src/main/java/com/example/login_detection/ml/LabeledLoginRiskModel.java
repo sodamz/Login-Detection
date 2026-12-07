@@ -2,10 +2,10 @@ package com.example.login_detection.ml;
 
 import java.util.Arrays;
 
-/** Regularized logistic model for labeled login observations, optionally including a device-hour frequency. */
+/** Regularized logistic model for labeled login observations with optional additional features. */
 public final class LabeledLoginRiskModel {
     private static final int INPUT_WIDTH = 7;
-    private static final int DEVICE_HOUR_INPUT_WIDTH = 8;
+    private static final int MAX_INPUT_WIDTH = 9;
     private static final int FEATURE_COUNT = 9;
     private static final int MAX_ITERATIONS = 1000;
     private static final double L2 = .02;
@@ -30,8 +30,10 @@ public final class LabeledLoginRiskModel {
             throw new IllegalArgumentException("Supply matching feature rows and binary labels");
         }
 
-        int width = rows[0] != null && rows[0].length == DEVICE_HOUR_INPUT_WIDTH
-                ? DEVICE_HOUR_INPUT_WIDTH : INPUT_WIDTH;
+        int width = rows[0] == null ? 0 : rows[0].length;
+        if (width < INPUT_WIDTH || width > MAX_INPUT_WIDTH) {
+            throw new IllegalArgumentException("Expected seven to nine complete login features");
+        }
         int featureCount = FEATURE_COUNT + (width - INPUT_WIDTH);
         double[][] features = new double[rows.length][];
         double[] means = new double[featureCount];
@@ -120,8 +122,7 @@ public final class LabeledLoginRiskModel {
 
     private static double[] expand(double[] row, int width) {
         if (row == null || row.length != width) {
-            throw new IllegalArgumentException(width == INPUT_WIDTH
-                    ? "Expected seven complete login features" : "Expected eight complete login features");
+            throw new IllegalArgumentException("Expected " + width + " complete login features");
         }
         for (int index = 0; index < row.length; index++) {
             double maximum = switch (index) {
@@ -139,9 +140,10 @@ public final class LabeledLoginRiskModel {
         double rapidFailures = failures / (1 + logInterval);
         double[] expanded = {failures, logInterval, row[2], row[3], row[4], row[5], row[6],
                 concurrentRarity, rapidFailures};
-        if (width == DEVICE_HOUR_INPUT_WIDTH) {
-            expanded = Arrays.copyOf(expanded, FEATURE_COUNT + 1);
-            expanded[FEATURE_COUNT] = row[INPUT_WIDTH];
+        if (width > INPUT_WIDTH) {
+            int additionalFeatures = width - INPUT_WIDTH;
+            expanded = Arrays.copyOf(expanded, FEATURE_COUNT + additionalFeatures);
+            System.arraycopy(row, INPUT_WIDTH, expanded, FEATURE_COUNT, additionalFeatures);
         }
         return expanded;
     }

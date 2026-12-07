@@ -31,7 +31,7 @@ public final class MlCrossAccountFailureComparison {
     private static final double REPEATED_ACTIVITY_SHARE = .40;
     private static final double AMBIGUOUS_ACTIVITY_SHARE = .24;
 
-    private record Observation(
+    record Observation(
             Example example, boolean sharedIp, boolean concurrentActivity, long otherAccounts
     ) {
         Row base() {
@@ -137,7 +137,7 @@ public final class MlCrossAccountFailureComparison {
         return expanded;
     }
 
-    private static List<Observation> overlay(List<Row> rows, long deviceSeed, long behaviorSeed, long activitySeed) {
+    static List<Observation> overlay(List<Row> rows, long deviceSeed, long behaviorSeed, long activitySeed) {
         var examples = AccountBehaviorModel.overlay(TrustedDeviceFeatureModel.overlay(rows, deviceSeed), behaviorSeed);
         var random = new SplittableRandom(activitySeed);
         return examples.stream().map(example -> simulate(example, random)).toList();

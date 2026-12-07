@@ -80,6 +80,7 @@
               <dd id="member-mfa-status"></dd>
             </div>
           </dl>
+          <button type="button" class="secondary member-security" id="open-account-settings">계정 보안</button>
           <section class="member-history" aria-labelledby="member-history-title">
             <div class="history-heading">
               <div>
@@ -92,6 +93,45 @@
             <ol class="history-list" id="history-list" aria-label="최근 로그인 시도 목록" tabindex="0"></ol>
           </section>
           <button type="button" class="secondary logout" data-logout>로그아웃</button>
+        </section>
+        <section id="account-settings" class="screen" aria-labelledby="account-settings-title" hidden>
+          <h1 id="account-settings-title" tabindex="-1">계정 보안</h1>
+          <p class="subtitle">계정 정보를 변경하려면 이메일 인증이 필요해요.</p>
+          <div class="tabs" role="group" aria-label="변경할 계정 정보">
+            <button type="button" data-account-change="password" aria-controls="password-change-panel" aria-pressed="true">비밀번호 변경</button>
+            <button type="button" data-account-change="email" aria-controls="email-change-panel" aria-pressed="false">이메일 변경</button>
+          </div>
+          <div id="password-change-panel">
+            <button type="button" class="secondary send-button" id="send-password-change-code">현재 이메일로 인증번호 받기</button>
+            <form id="password-change-form" class="account-change-proof" hidden>
+              <label for="password-change-code">현재 이메일 인증번호</label>
+              <input id="password-change-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="숫자 6자리" required>
+              <label for="new-account-password">새 비밀번호</label>
+              <input id="new-account-password" name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="72" required>
+              <label for="confirm-account-password">새 비밀번호 확인</label>
+              <input id="confirm-account-password" name="confirmation" type="password" autocomplete="new-password" minlength="8" maxlength="72" required>
+              <button type="submit" class="primary">비밀번호 변경</button>
+            </form>
+          </div>
+          <div id="email-change-panel" hidden>
+            <form id="email-change-request-form">
+              <label for="new-account-email">새 이메일</label>
+              <input id="new-account-email" name="newEmail" type="email" autocomplete="email" maxlength="100" placeholder="name@example.com" required>
+              <button type="submit" class="primary">현재 이메일로 인증번호 받기</button>
+            </form>
+            <form id="email-change-current-form" hidden>
+              <label for="current-email-change-code">현재 이메일 인증번호</label>
+              <input id="current-email-change-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="숫자 6자리" required>
+              <button type="submit" class="primary">인증하고 새 이메일로 번호 받기</button>
+            </form>
+            <form id="email-change-confirm-form" hidden>
+              <label for="new-email-change-code">새 이메일 인증번호</label>
+              <input id="new-email-change-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="숫자 6자리" required>
+              <button type="submit" class="primary">이메일 변경</button>
+            </form>
+            <button type="button" class="text-button alternate" id="restart-email-change" hidden>처음부터 다시 시작</button>
+          </div>
+          <button type="button" class="secondary account-back" id="close-account-settings">로그인 상태로 돌아가기</button>
         </section>
         <p id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true" hidden></p>
       </div>

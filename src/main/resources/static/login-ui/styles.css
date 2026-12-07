@@ -78,7 +78,10 @@ h1:focus { outline: none; }
   font-weight: 700;
   background: transparent;
 }
-.tabs button[aria-current] { color: var(--accent); border-bottom-color: var(--accent); }
+.tabs button[aria-current], .tabs button[aria-pressed="true"] {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
 h1 {
   margin: 0;
   font-size: clamp(2rem, 3.4vw, 2.85rem);
@@ -133,6 +136,9 @@ form > label:not(:first-child) { margin-top: 17px; }
 .send-button { justify-self: start; padding: 0 17px; }
 .alternate { margin-top: 15px; padding: 9px 0; }
 .logout { width: 100%; margin-top: 22px; }
+.member-security { width: 100%; margin-top: 12px; }
+.account-change-proof { margin-top: 17px; }
+.account-back { width: 100%; margin-top: 23px; }
 .notice {
   padding: 12px 14px;
   border: 1px solid #d9caed;

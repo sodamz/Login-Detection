@@ -18,20 +18,24 @@ public class AuthService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final AccountCredentialService accountCredentialService;
 
     public AuthService(
             UserRepository userRepository,
-            PasswordEncoder passwordEncoder
+            PasswordEncoder passwordEncoder,
+            AccountCredentialService accountCredentialService
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.accountCredentialService = accountCredentialService;
     }
 
     @Transactional
     public Long signup(SignupRequest request) {
         String email = request.email().trim().toLowerCase(Locale.ROOT);
 
-        if (userRepository.existsByEmail(email)) {
+        if (userRepository.existsByEmail(email)
+                || accountCredentialService.isEmailReservedForAnotherAccount(email, null)) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "이미 가입된 이메일입니다."

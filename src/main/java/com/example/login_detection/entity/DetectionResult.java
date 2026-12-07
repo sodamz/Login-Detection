@@ -91,6 +91,9 @@ public class DetectionResult {
     @Column(name = "other_accounts_failed_same_ip")
     private Long otherAccountsFailedSameIp;
 
+    @Column(name = "login_email_failures_last_30_minutes")
+    private Long loginEmailFailuresLast30Minutes;
+
     @Column(name = "analyzed_at", nullable = false, updatable = false)
     private LocalDateTime analyzedAt;
 
@@ -122,7 +125,8 @@ public class DetectionResult {
             RuleDetectionResponse result,
             LoginMlScorer.Assessment ml,
             LoginMlScorer.Assessment behaviorMl,
-            Long otherAccountsFailedSameIp
+            Long otherAccountsFailedSameIp,
+            Long loginEmailFailuresLast30Minutes
     ) {
         LoginFeaturesResponse features = result.features();
 
@@ -146,6 +150,7 @@ public class DetectionResult {
         this.newUserAgent = features.newUserAgent();
         this.trustedDevice = features.trustedDevice();
         this.otherAccountsFailedSameIp = otherAccountsFailedSameIp;
+        this.loginEmailFailuresLast30Minutes = loginEmailFailuresLast30Minutes;
         var behavior = features.behavior();
         if (behavior != null) {
             this.behaviorHistoryCount = behavior.confirmedLoginCount();

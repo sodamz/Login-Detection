@@ -20,6 +20,7 @@ public class LoginMlScorer {
     private static final String BEHAVIOR_MODEL_VERSION = "iforest-v4-account-behavior";
     private static final String LABELED_MODEL_VERSION = "logistic-v5-account-behavior";
     private static final String CROSS_ACCOUNT_MODEL_VERSION = "logistic-v7-cross-account";
+    private static final String OTP_FAILURE_MODEL_VERSION = "logistic-v8-email-failures";
 
     public enum Status {
         SCORED, INSUFFICIENT_DATA, MODEL_UNAVAILABLE, SCORING_ERROR
@@ -32,6 +33,7 @@ public class LoginMlScorer {
     private final IsolationForestModel behaviorModel;
     private final LabeledLoginRiskModel labeledBehaviorModel;
     private final LabeledLoginRiskModel crossAccountModel;
+    private final LabeledLoginRiskModel otpFailureModel;
 
     public LoginMlScorer() {
         var rows = loadTrainingRows("ml/" + TRAINING_DATA + "/train.csv");
@@ -40,6 +42,7 @@ public class LoginMlScorer {
         var labeledRows = loadTrainingRows("ml/synthetic-v5/labeled-fit.csv");
         labeledBehaviorModel = fit(labeledRows, LABELED_MODEL_VERSION, MlLabeledLoginComparison::fit);
         crossAccountModel = fit(labeledRows, CROSS_ACCOUNT_MODEL_VERSION, MlCrossAccountFailureComparison::fit);
+        otpFailureModel = fit(labeledRows, OTP_FAILURE_MODEL_VERSION, MlOtpFailureComparison::fit);
         behaviorModel = labeledBehaviorModel == null
                 ? fit(rows, BEHAVIOR_MODEL_VERSION, AccountBehaviorModel::fit)
                 : null;
@@ -78,20 +81,34 @@ public class LoginMlScorer {
                 BASE_MODEL_VERSION, Function.identity());
     }
 
-    public Assessment assessBehavior(LoginFeaturesResponse features, Long otherAccountsFailedSameIp) {
+    public Assessment assessBehavior(
+            LoginFeaturesResponse features, Long otherAccountsFailedSameIp, Long otpFailures
+    ) {
         var behavior = features.behavior();
         Boolean trusted = features.trustedDevice();
+        boolean useOtpModel = otpFailureModel != null && otherAccountsFailedSameIp != null && otpFailures != null;
         boolean useCrossAccountModel = crossAccountModel != null && otherAccountsFailedSameIp != null;
-        String version = useCrossAccountModel ? CROSS_ACCOUNT_MODEL_VERSION
-                : labeledBehaviorModel != null ? LABELED_MODEL_VERSION : BEHAVIOR_MODEL_VERSION;
+        String version = BEHAVIOR_MODEL_VERSION;
+        if (useOtpModel) {
+            version = OTP_FAILURE_MODEL_VERSION;
+        } else if (useCrossAccountModel) {
+            version = CROSS_ACCOUNT_MODEL_VERSION;
+        } else if (labeledBehaviorModel != null) {
+            version = LABELED_MODEL_VERSION;
+        }
         if (trusted == null || behavior == null || !behavior.isAvailable()) {
             return new Assessment(version, Status.INSUFFICIENT_DATA, null);
         }
         Function<double[], double[]> behaviorVector = vector ->
                 AccountBehaviorModel.vector(vector, trusted, behavior.hourFrequency(), behavior.deviceFrequency());
-        if (useCrossAccountModel) {
-            return score(features, crossAccountModel::score, version, vector ->
-                    MlCrossAccountFailureComparison.vector(behaviorVector.apply(vector), otherAccountsFailedSameIp));
+        if (useOtpModel || useCrossAccountModel) {
+            Function<double[], double[]> crossAccountVector = vector ->
+                    MlCrossAccountFailureComparison.vector(behaviorVector.apply(vector), otherAccountsFailedSameIp);
+            if (useOtpModel) {
+                return score(features, otpFailureModel::score, version, vector ->
+                        MlOtpFailureComparison.vector(crossAccountVector.apply(vector), otpFailures));
+            }
+            return score(features, crossAccountModel::score, version, crossAccountVector);
         }
         ToDoubleFunction<double[]> model = labeledBehaviorModel != null
                 ? labeledBehaviorModel::score
