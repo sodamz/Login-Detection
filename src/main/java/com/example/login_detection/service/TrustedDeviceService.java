@@ -23,6 +23,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
@@ -56,6 +57,11 @@ public class TrustedDeviceService {
     }
 
     public Long findTrustedDeviceId(String email, HttpServletRequest request) {
+        var device = findTrustedDevice(email, request, Instant.now());
+        return device == null ? null : device.id();
+    }
+
+    TrustedDeviceSnapshot findTrustedDevice(String email, HttpServletRequest request, Instant attemptedAt) {
         if (!canUseDeviceCookie(request)) {
             return null;
         }
@@ -64,9 +70,16 @@ public class TrustedDeviceService {
             return null;
         }
         try {
-            return repository.findActiveId(
-                    normalizeEmail(email), digest(token), Instant.now()
-            ).orElse(null);
+            var device = repository.findActiveDevice(normalizeEmail(email), digest(token), attemptedAt).orElse(null);
+            if (device == null) {
+                return null;
+            }
+            Instant enrolledAt = device.getEnrolledAt();
+            Instant lastMfaAt = device.getLastLoginEmailMfaAt();
+            Long enrollmentAge = ageAt(enrolledAt, attemptedAt);
+            Long lastMfaAge = enrolledAt != null && lastMfaAt != null && lastMfaAt.isBefore(enrolledAt)
+                    ? null : ageAt(lastMfaAt, attemptedAt);
+            return new TrustedDeviceSnapshot(device.getId(), enrollmentAge, lastMfaAge);
         } catch (DataAccessException | TransactionException failure) {
             log.warn("기기 신뢰 상태를 확인할 수 없습니다.");
             return null;
@@ -85,6 +98,7 @@ public class TrustedDeviceService {
         String normalizedEmail = normalizeEmail(email);
         String previous = readToken(request);
         String newDigest = digest(token);
+        Instant verifiedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
 
         Long deviceId;
         try {
@@ -98,11 +112,11 @@ public class TrustedDeviceService {
                     );
                     if (current.isPresent()) {
                         var device = current.get();
-                        device.renew(newDigest, expiry);
+                        device.renew(newDigest, expiry, verifiedAt);
                         return device.getId();
                     }
                 }
-                return repository.save(new TrustedDevice(normalizedEmail, newDigest, expiry)).getId();
+                return repository.save(new TrustedDevice(normalizedEmail, newDigest, expiry, verifiedAt)).getId();
             });
         } catch (DataAccessException | TransactionException failure) {
             log.warn("기기 신뢰 정보를 저장할 수 없습니다.");
@@ -159,6 +173,11 @@ public class TrustedDeviceService {
         return email.trim().toLowerCase(Locale.ROOT);
     }
 
+    private static Long ageAt(Instant timestamp, Instant attemptedAt) {
+        return timestamp == null || timestamp.isAfter(attemptedAt)
+                ? null : Duration.between(timestamp, attemptedAt).getSeconds();
+    }
+
     private static String digest(String token) {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII));
@@ -166,5 +185,8 @@ public class TrustedDeviceService {
         } catch (NoSuchAlgorithmException impossible) {
             throw new IllegalStateException("SHA-256 is required", impossible);
         }
+    }
+
+    record TrustedDeviceSnapshot(Long id, Long enrollmentAgeSeconds, Long lastMfaAgeSeconds) {
     }
 }

@@ -27,7 +27,7 @@ public final class MlOtpFailureComparison {
     private static final long TRAIN_OTP_SEED = 2026122101L;
     private static final long EVALUATION_OVERLAY_SALT = 0x4B2A9E0F6C81537DL;
 
-    private enum Profile {
+    enum Profile {
         TRAINING(0L, .04, .34, .28, .18),
         STRONG(2026122109L, .045, .48, .34, .24),
         WEAK(2026122141L, .08, .17, .15, .12);
@@ -59,9 +59,13 @@ public final class MlOtpFailureComparison {
         }
     }
 
-    private record OtpCase(Observation v7, boolean planted, int failures) {
+    record OtpCase(Observation v7, boolean planted, int failures) {
         double[] baselineVector(Row row) {
             return MlCrossAccountFailureComparison.vector(row.vector(), v7.otherAccounts());
+        }
+
+        double[] v8Vector(Row row) {
+            return vector(baselineVector(row), failures);
         }
     }
 
@@ -153,13 +157,22 @@ public final class MlOtpFailureComparison {
     }
 
     static LabeledLoginRiskModel fit(List<Row> rows) {
-        var v7 = MlCrossAccountFailureComparison.overlay(rows, TRAIN_DEVICE_SEED, TRAIN_BEHAVIOR_SEED, TRAIN_ACTIVITY_SEED);
-        var training = otpOverlay(v7, Profile.TRAINING, TRAIN_OTP_SEED).stream()
+        var training = trainingCases(rows).stream()
                 .filter(row -> row.v7().example().device().row().vector() != null)
                 .toList();
         return LabeledLoginRiskModel.fit(training.stream()
-                        .map(row -> vector(row.baselineVector(row.v7().base()), row.failures())).toArray(double[][]::new),
+                        .map(row -> row.v8Vector(row.v7().base())).toArray(double[][]::new),
                 training.stream().mapToInt(row -> row.v7().example().device().row().label()).toArray());
+    }
+
+    static List<OtpCase> trainingCases(List<Row> rows) {
+        var v7 = MlCrossAccountFailureComparison.overlay(rows, TRAIN_DEVICE_SEED, TRAIN_BEHAVIOR_SEED, TRAIN_ACTIVITY_SEED);
+        return otpOverlay(v7, Profile.TRAINING, TRAIN_OTP_SEED);
+    }
+
+    static List<OtpCase> evaluationCases(List<Row> rows, Profile profile, SplittableRandom seeds) {
+        var v7 = MlCrossAccountFailureComparison.overlay(rows, seeds.nextLong(), seeds.nextLong(), seeds.nextLong());
+        return otpOverlay(v7, profile, seeds.nextLong());
     }
 
     static double[] vector(double[] existing8D, long recentOtpFailures) {
@@ -193,8 +206,7 @@ public final class MlOtpFailureComparison {
             List<Row> rows, Profile profile, SplittableRandom seeds,
             LabeledLoginRiskModel baseline, LabeledLoginRiskModel candidate
     ) {
-        var v7 = MlCrossAccountFailureComparison.overlay(rows, seeds.nextLong(), seeds.nextLong(), seeds.nextLong());
-        return otpOverlay(v7, profile, seeds.nextLong()).stream().map(context -> {
+        return evaluationCases(rows, profile, seeds).stream().map(context -> {
             Row row = context.v7().base();
             if (row.vector() == null) {
                 var unscored = new Scored(row, null);

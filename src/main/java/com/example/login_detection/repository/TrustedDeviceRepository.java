@@ -13,10 +13,14 @@ import java.util.Optional;
 
 public interface TrustedDeviceRepository extends JpaRepository<TrustedDevice, Long> {
     @Query("""
-            SELECT device.id FROM TrustedDevice device
+            SELECT device.id AS id, device.enrolledAt AS enrolledAt,
+                   device.lastLoginEmailMfaAt AS lastLoginEmailMfaAt
+            FROM TrustedDevice device
             WHERE device.email = :email AND device.tokenDigest = :digest AND device.expiresAt > :now
             """)
-    Optional<Long> findActiveId(@Param("email") String email, @Param("digest") String digest, @Param("now") Instant now);
+    Optional<ActiveDevice> findActiveDevice(
+            @Param("email") String email, @Param("digest") String digest, @Param("now") Instant now
+    );
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<TrustedDevice> findByEmailAndTokenDigestAndExpiresAtAfter(String email, String tokenDigest, Instant now);
@@ -24,4 +28,12 @@ public interface TrustedDeviceRepository extends JpaRepository<TrustedDevice, Lo
     @Modifying
     @Query("DELETE FROM TrustedDevice device WHERE device.expiresAt <= :now")
     void deleteExpired(@Param("now") Instant now);
+
+    interface ActiveDevice {
+        Long getId();
+
+        Instant getEnrolledAt();
+
+        Instant getLastLoginEmailMfaAt();
+    }
 }

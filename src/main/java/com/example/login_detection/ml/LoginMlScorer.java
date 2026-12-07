@@ -21,6 +21,7 @@ public class LoginMlScorer {
     private static final String LABELED_MODEL_VERSION = "logistic-v5-account-behavior";
     private static final String CROSS_ACCOUNT_MODEL_VERSION = "logistic-v7-cross-account";
     private static final String OTP_FAILURE_MODEL_VERSION = "logistic-v8-email-failures";
+    private static final String TRUSTED_DEVICE_AGE_MODEL_VERSION = "logistic-v9-trusted-device-age";
 
     public enum Status {
         SCORED, INSUFFICIENT_DATA, MODEL_UNAVAILABLE, SCORING_ERROR
@@ -34,6 +35,7 @@ public class LoginMlScorer {
     private final LabeledLoginRiskModel labeledBehaviorModel;
     private final LabeledLoginRiskModel crossAccountModel;
     private final LabeledLoginRiskModel otpFailureModel;
+    private final LabeledLoginRiskModel trustedDeviceAgeModel;
 
     public LoginMlScorer() {
         var rows = loadTrainingRows("ml/" + TRAINING_DATA + "/train.csv");
@@ -43,6 +45,7 @@ public class LoginMlScorer {
         labeledBehaviorModel = fit(labeledRows, LABELED_MODEL_VERSION, MlLabeledLoginComparison::fit);
         crossAccountModel = fit(labeledRows, CROSS_ACCOUNT_MODEL_VERSION, MlCrossAccountFailureComparison::fit);
         otpFailureModel = fit(labeledRows, OTP_FAILURE_MODEL_VERSION, MlOtpFailureComparison::fit);
+        trustedDeviceAgeModel = fit(labeledRows, TRUSTED_DEVICE_AGE_MODEL_VERSION, MlTrustedDeviceAgeComparison::fit);
         behaviorModel = labeledBehaviorModel == null
                 ? fit(rows, BEHAVIOR_MODEL_VERSION, AccountBehaviorModel::fit)
                 : null;
@@ -84,12 +87,25 @@ public class LoginMlScorer {
     public Assessment assessBehavior(
             LoginFeaturesResponse features, Long otherAccountsFailedSameIp, Long otpFailures
     ) {
+        return assessBehavior(features, otherAccountsFailedSameIp, otpFailures, null, null);
+    }
+
+    public Assessment assessBehavior(
+            LoginFeaturesResponse features, Long otherAccountsFailedSameIp, Long otpFailures,
+            Long enrollmentAgeSeconds, Long lastMfaAgeSeconds
+    ) {
         var behavior = features.behavior();
         Boolean trusted = features.trustedDevice();
-        boolean useOtpModel = otpFailureModel != null && otherAccountsFailedSameIp != null && otpFailures != null;
+        boolean hasOtpFeatures = otherAccountsFailedSameIp != null && otpFailures != null;
+        boolean useOtpModel = otpFailureModel != null && hasOtpFeatures;
+        boolean useAgeModel = trustedDeviceAgeModel != null && Boolean.TRUE.equals(trusted) && hasOtpFeatures
+                && enrollmentAgeSeconds != null && lastMfaAgeSeconds != null
+                && lastMfaAgeSeconds >= 0 && lastMfaAgeSeconds <= enrollmentAgeSeconds;
         boolean useCrossAccountModel = crossAccountModel != null && otherAccountsFailedSameIp != null;
         String version = BEHAVIOR_MODEL_VERSION;
-        if (useOtpModel) {
+        if (useAgeModel) {
+            version = TRUSTED_DEVICE_AGE_MODEL_VERSION;
+        } else if (useOtpModel) {
             version = OTP_FAILURE_MODEL_VERSION;
         } else if (useCrossAccountModel) {
             version = CROSS_ACCOUNT_MODEL_VERSION;
@@ -101,12 +117,18 @@ public class LoginMlScorer {
         }
         Function<double[], double[]> behaviorVector = vector ->
                 AccountBehaviorModel.vector(vector, trusted, behavior.hourFrequency(), behavior.deviceFrequency());
-        if (useOtpModel || useCrossAccountModel) {
+        if (useAgeModel || useOtpModel || useCrossAccountModel) {
             Function<double[], double[]> crossAccountVector = vector ->
                     MlCrossAccountFailureComparison.vector(behaviorVector.apply(vector), otherAccountsFailedSameIp);
-            if (useOtpModel) {
-                return score(features, otpFailureModel::score, version, vector ->
-                        MlOtpFailureComparison.vector(crossAccountVector.apply(vector), otpFailures));
+            if (useAgeModel || useOtpModel) {
+                Function<double[], double[]> otpVector =
+                        vector -> MlOtpFailureComparison.vector(crossAccountVector.apply(vector), otpFailures);
+                if (useAgeModel) {
+                    return score(features, trustedDeviceAgeModel::score, version, vector ->
+                            MlTrustedDeviceAgeComparison.vector(otpVector.apply(vector),
+                                    enrollmentAgeSeconds, lastMfaAgeSeconds));
+                }
+                return score(features, otpFailureModel::score, version, otpVector);
             }
             return score(features, crossAccountModel::score, version, crossAccountVector);
         }

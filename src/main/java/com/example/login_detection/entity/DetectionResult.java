@@ -94,6 +94,12 @@ public class DetectionResult {
     @Column(name = "login_email_failures_last_30_minutes")
     private Long loginEmailFailuresLast30Minutes;
 
+    @Column(name = "trusted_device_age_seconds")
+    private Long trustedDeviceAgeSeconds;
+
+    @Column(name = "trusted_device_last_mfa_age_seconds")
+    private Long trustedDeviceLastMfaAgeSeconds;
+
     @Column(name = "analyzed_at", nullable = false, updatable = false)
     private LocalDateTime analyzedAt;
 
@@ -126,7 +132,9 @@ public class DetectionResult {
             LoginMlScorer.Assessment ml,
             LoginMlScorer.Assessment behaviorMl,
             Long otherAccountsFailedSameIp,
-            Long loginEmailFailuresLast30Minutes
+            Long loginEmailFailuresLast30Minutes,
+            Long trustedDeviceAgeSeconds,
+            Long trustedDeviceLastMfaAgeSeconds
     ) {
         LoginFeaturesResponse features = result.features();
 
@@ -151,6 +159,8 @@ public class DetectionResult {
         this.trustedDevice = features.trustedDevice();
         this.otherAccountsFailedSameIp = otherAccountsFailedSameIp;
         this.loginEmailFailuresLast30Minutes = loginEmailFailuresLast30Minutes;
+        this.trustedDeviceAgeSeconds = trustedDeviceAgeSeconds;
+        this.trustedDeviceLastMfaAgeSeconds = trustedDeviceLastMfaAgeSeconds;
         var behavior = features.behavior();
         if (behavior != null) {
             this.behaviorHistoryCount = behavior.confirmedLoginCount();

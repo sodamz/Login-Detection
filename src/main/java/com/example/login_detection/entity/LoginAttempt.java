@@ -50,6 +50,12 @@ public class LoginAttempt {
     @Column(name = "trusted_device", updatable = false)
     private Boolean trustedDevice;
 
+    @Column(name = "trusted_device_age_seconds", updatable = false)
+    private Long trustedDeviceAgeSeconds;
+
+    @Column(name = "trusted_device_last_mfa_age_seconds", updatable = false)
+    private Long trustedDeviceLastMfaAgeSeconds;
+
     @Column(name = "behavior_device_id")
     private Long behaviorDeviceId;
 
@@ -70,6 +76,21 @@ public class LoginAttempt {
             Boolean trustedDevice,
             Long behaviorDeviceId
     ) {
+        this(email, ipAddress, userAgent, success, trustedDevice, behaviorDeviceId,
+                LocalDateTime.now(ZoneId.of("Asia/Seoul")), null, null);
+    }
+
+    public LoginAttempt(
+            String email,
+            String ipAddress,
+            String userAgent,
+            boolean success,
+            Boolean trustedDevice,
+            Long behaviorDeviceId,
+            LocalDateTime attemptedAt,
+            Long trustedDeviceAgeSeconds,
+            Long trustedDeviceLastMfaAgeSeconds
+    ) {
         this.email = email;
         this.ipAddress = ipAddress;
         this.userAgent = userAgent;
@@ -77,7 +98,9 @@ public class LoginAttempt {
         this.trustedDevice = trustedDevice;
         this.behaviorDeviceId = behaviorDeviceId;
         this.trustStatus = TrustStatus.UNVERIFIED;
-        this.attemptedAt = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
+        this.attemptedAt = attemptedAt;
+        this.trustedDeviceAgeSeconds = trustedDeviceAgeSeconds;
+        this.trustedDeviceLastMfaAgeSeconds = trustedDeviceLastMfaAgeSeconds;
     }
 
     public Long getId() {
@@ -102,6 +125,14 @@ public class LoginAttempt {
 
     public Boolean getTrustedDevice() {
         return trustedDevice;
+    }
+
+    public Long getTrustedDeviceAgeSeconds() {
+        return trustedDeviceAgeSeconds;
+    }
+
+    public Long getTrustedDeviceLastMfaAgeSeconds() {
+        return trustedDeviceLastMfaAgeSeconds;
     }
 
     public Long getBehaviorDeviceId() {

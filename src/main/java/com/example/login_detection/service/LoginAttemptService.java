@@ -10,8 +10,10 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionException;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 import java.util.Map;
 
@@ -47,15 +49,19 @@ public class LoginAttemptService {
                 ? ""
                 : email.trim().toLowerCase(Locale.ROOT);
 
-        Long deviceId = success ? trustedDeviceService.findTrustedDeviceId(normalizedEmail, request) : null;
-        Boolean trustedDevice = success ? deviceId != null : null;
+        Instant attemptedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        var device = success ? trustedDeviceService.findTrustedDevice(normalizedEmail, request, attemptedAt) : null;
+        Boolean trustedDevice = success ? device != null : null;
         LoginAttempt attempt = new LoginAttempt(
                 limit(normalizedEmail, 100),
                 limit(request.getRemoteAddr(), 45),
                 limit(request.getHeader("User-Agent"), 1000),
                 success,
                 trustedDevice,
-                deviceId
+                device == null ? null : device.id(),
+                LocalDateTime.ofInstant(attemptedAt, SEOUL),
+                device == null ? null : device.enrollmentAgeSeconds(),
+                device == null ? null : device.lastMfaAgeSeconds()
         );
 
         LoginAttempt saved;

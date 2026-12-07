@@ -22,7 +22,12 @@ public class LoginFeatureService {
     private static final int MIN_CONFIRMED_LOGINS = 5;
     private static final int HOURS_PER_BUCKET = 4;
 
-    record DetectionFeatures(LoginFeaturesResponse features, Long otherAccountsFailedSameIp) {
+    record DetectionFeatures(
+            LoginFeaturesResponse features,
+            Long otherAccountsFailedSameIp,
+            Long trustedDeviceAgeSeconds,
+            Long trustedDeviceLastMfaAgeSeconds
+    ) {
     }
 
     private final LoginAttemptRepository loginAttemptRepository;
@@ -66,14 +71,13 @@ public class LoginFeatureService {
 
     private DetectionFeatures calculateForDetection(LoginAttempt current) {
         LoginFeaturesResponse features = calculate(current);
-        if (!current.isSuccess() || !hasText(current.getIpAddress())) {
-            return new DetectionFeatures(features, null);
-        }
-
         LocalDateTime at = current.getAttemptedAt();
-        long otherAccounts = loginAttemptRepository.countOtherAccountsWithFailures(
-                current.getEmail(), current.getIpAddress(), at.minusMinutes(FAILURE_WINDOW_MINUTES), at, current.getId());
-        return new DetectionFeatures(features, otherAccounts);
+        Long otherAccounts = current.isSuccess() && hasText(current.getIpAddress())
+                ? loginAttemptRepository.countOtherAccountsWithFailures(
+                        current.getEmail(), current.getIpAddress(), at.minusMinutes(FAILURE_WINDOW_MINUTES), at, current.getId())
+                : null;
+        return new DetectionFeatures(features, otherAccounts,
+                current.getTrustedDeviceAgeSeconds(), current.getTrustedDeviceLastMfaAgeSeconds());
     }
 
     private LoginFeaturesResponse calculate(LoginAttempt current) {

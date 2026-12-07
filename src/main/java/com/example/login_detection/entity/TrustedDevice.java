@@ -30,21 +30,30 @@ public class TrustedDevice {
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
 
+    @Column(name = "enrolled_at", updatable = false)
+    private Instant enrolledAt;
+
+    @Column(name = "last_login_email_mfa_at")
+    private Instant lastLoginEmailMfaAt;
+
     protected TrustedDevice() {
     }
 
-    public TrustedDevice(String email, String tokenDigest, Instant expiresAt) {
+    public TrustedDevice(String email, String tokenDigest, Instant expiresAt, Instant verifiedAt) {
         this.email = email;
         this.tokenDigest = tokenDigest;
         this.expiresAt = expiresAt;
+        this.enrolledAt = verifiedAt;
+        this.lastLoginEmailMfaAt = verifiedAt;
     }
 
     public Long getId() {
         return id;
     }
 
-    public void renew(String tokenDigest, Instant expiresAt) {
+    public void renew(String tokenDigest, Instant expiresAt, Instant verifiedAt) {
         this.tokenDigest = tokenDigest;
         this.expiresAt = expiresAt;
+        this.lastLoginEmailMfaAt = verifiedAt;
     }
 }
