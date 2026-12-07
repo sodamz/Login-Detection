@@ -12,6 +12,10 @@ import java.time.ZoneId;
                 @Index(
                         name = "idx_login_attempt_email_time",
                         columnList = "email, attempted_at"
+                ),
+                @Index(
+                        name = "idx_login_attempt_ip_failure_time",
+                        columnList = "ip_address, success, attempted_at, id, email"
                 )
         }
 )
@@ -42,6 +46,16 @@ public class LoginAttempt {
     )
     private TrustStatus trustStatus = TrustStatus.UNVERIFIED;
 
+    // Snapshot at password verification time. Older and failed attempts have no device check.
+    @Column(name = "trusted_device", updatable = false)
+    private Boolean trustedDevice;
+
+    @Column(name = "behavior_device_id")
+    private Long behaviorDeviceId;
+
+    @Column(name = "behavior_confirmed_at")
+    private LocalDateTime behaviorConfirmedAt;
+
     @Column(name = "attempted_at", nullable = false, updatable = false)
     private LocalDateTime attemptedAt;
 
@@ -52,12 +66,16 @@ public class LoginAttempt {
             String email,
             String ipAddress,
             String userAgent,
-            boolean success
+            boolean success,
+            Boolean trustedDevice,
+            Long behaviorDeviceId
     ) {
         this.email = email;
         this.ipAddress = ipAddress;
         this.userAgent = userAgent;
         this.success = success;
+        this.trustedDevice = trustedDevice;
+        this.behaviorDeviceId = behaviorDeviceId;
         this.trustStatus = TrustStatus.UNVERIFIED;
         this.attemptedAt = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
     }
@@ -80,6 +98,18 @@ public class LoginAttempt {
 
     public boolean isSuccess() {
         return success;
+    }
+
+    public Boolean getTrustedDevice() {
+        return trustedDevice;
+    }
+
+    public Long getBehaviorDeviceId() {
+        return behaviorDeviceId;
+    }
+
+    public LocalDateTime getBehaviorConfirmedAt() {
+        return behaviorConfirmedAt;
     }
 
     public TrustStatus getTrustStatus() {

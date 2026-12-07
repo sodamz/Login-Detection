@@ -2,8 +2,10 @@ package com.example.login_detection.repository;
 
 import com.example.login_detection.entity.LoginAttempt;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -11,6 +13,38 @@ import java.util.Optional;
 
 public interface LoginAttemptRepository
         extends JpaRepository<LoginAttempt, Long> {
+
+    @Modifying
+    @Transactional
+    @Query("""
+            UPDATE LoginAttempt a
+            SET a.behaviorConfirmedAt = :confirmedAt,
+                a.behaviorDeviceId = COALESCE(:deviceId, a.behaviorDeviceId)
+            WHERE a.id = :attemptId AND a.email = :email AND a.success = true
+              AND a.behaviorConfirmedAt IS NULL
+            """)
+    void confirmBehavior(
+            @Param("email") String email,
+            @Param("attemptId") Long attemptId,
+            @Param("deviceId") Long deviceId,
+            @Param("confirmedAt") LocalDateTime confirmedAt
+    );
+
+    @Query("""
+            SELECT COUNT(DISTINCT a.email)
+            FROM LoginAttempt a
+            WHERE a.ipAddress = :ip AND a.success = false AND a.email <> :email
+              AND a.attemptedAt >= :windowStart
+              AND (a.attemptedAt < :attemptedAt OR (a.attemptedAt = :attemptedAt AND a.id < :attemptId))
+              AND EXISTS (SELECT 1 FROM User registered WHERE registered.email = a.email)
+            """)
+    long countOtherAccountsWithFailures(
+            @Param("email") String email,
+            @Param("ip") String ip,
+            @Param("windowStart") LocalDateTime windowStart,
+            @Param("attemptedAt") LocalDateTime attemptedAt,
+            @Param("attemptId") Long attemptId
+    );
 
     List<LoginAttempt> findTop10ByEmailOrderByAttemptedAtDescIdDesc(String email);
 

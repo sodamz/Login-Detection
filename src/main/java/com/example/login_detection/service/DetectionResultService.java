@@ -1,10 +1,10 @@
 package com.example.login_detection.service;
 
-import com.example.login_detection.dto.LoginFeaturesResponse;
 import com.example.login_detection.dto.RuleDetectionResponse;
 import com.example.login_detection.entity.DetectionResult;
 import com.example.login_detection.ml.LoginMlScorer;
 import com.example.login_detection.repository.DetectionResultRepository;
+import com.example.login_detection.service.LoginFeatureService.DetectionFeatures;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,10 +33,7 @@ public class DetectionResultService {
     // 기존 수동 저장 API에서 사용
     @Transactional
     public Map<String, Object> analyzeAndSaveLatest(String email) {
-        LoginFeaturesResponse features =
-                loginFeatureService.getLatestFeatures(email);
-
-        return saveResult(email, features);
+        return saveResult(email, loginFeatureService.getLatestDetectionFeatures(email));
     }
 
     // 로그인 직후 해당 기록 ID로 자동 분석
@@ -45,24 +42,24 @@ public class DetectionResultService {
             String email,
             Long attemptId
     ) {
-        LoginFeaturesResponse features =
-                loginFeatureService.getFeatures(email, attemptId);
-
-        return saveResult(email, features);
+        return saveResult(email, loginFeatureService.getDetectionFeatures(email, attemptId));
     }
 
     private Map<String, Object> saveResult(
             String email,
-            LoginFeaturesResponse features
+            DetectionFeatures detection
     ) {
+        var features = detection.features();
         RuleDetectionResponse result =
                 ruleDetectionService.evaluate(features);
 
         LoginMlScorer.Assessment ml = loginMlScorer.assess(features);
+        LoginMlScorer.Assessment behaviorMl =
+                loginMlScorer.assessBehavior(features, detection.otherAccountsFailedSameIp());
 
         DetectionResult saved =
                 detectionResultRepository.saveAndFlush(
-                        new DetectionResult(email, result, ml)
+                        new DetectionResult(email, result, ml, behaviorMl, detection.otherAccountsFailedSameIp())
                 );
 
         return Map.of(

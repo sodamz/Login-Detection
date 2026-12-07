@@ -1,6 +1,7 @@
 package com.example.login_detection.service;
 
 import com.example.login_detection.dto.LoginFeaturesResponse;
+import com.example.login_detection.dto.LoginFeaturesResponse.AccountBehavior;
 import com.example.login_detection.entity.LoginAttempt;
 import com.example.login_detection.entity.TrustStatus;
 import com.example.login_detection.repository.LoginAttemptRepository;
@@ -16,6 +17,14 @@ import java.util.List;
 @Service
 public class LoginFeatureService {
 
+    private static final int FAILURE_WINDOW_MINUTES = 10;
+    private static final int BEHAVIOR_WINDOW_DAYS = 30;
+    private static final int MIN_CONFIRMED_LOGINS = 5;
+    private static final int HOURS_PER_BUCKET = 4;
+
+    record DetectionFeatures(LoginFeaturesResponse features, Long otherAccountsFailedSameIp) {
+    }
+
     private final LoginAttemptRepository loginAttemptRepository;
 
     public LoginFeatureService(
@@ -26,24 +35,43 @@ public class LoginFeatureService {
 
     @Transactional(readOnly = true)
     public LoginFeaturesResponse getLatestFeatures(String email) {
-        LoginAttempt current = loginAttemptRepository
-                .findFirstByEmailOrderByAttemptedAtDescIdDesc(email)
-                .orElseThrow(this::notFound);
-
-        return calculate(current);
+        return calculate(findLatestAttempt(email));
     }
 
     @Transactional(readOnly = true)
-    public LoginFeaturesResponse getFeatures(
-            String email,
-            Long attemptId
-    ) {
-        LoginAttempt current = loginAttemptRepository
-                .findById(attemptId)
+    public LoginFeaturesResponse getFeatures(String email, Long attemptId) {
+        return calculate(findAttempt(email, attemptId));
+    }
+
+    DetectionFeatures getLatestDetectionFeatures(String email) {
+        return calculateForDetection(findLatestAttempt(email));
+    }
+
+    DetectionFeatures getDetectionFeatures(String email, Long attemptId) {
+        return calculateForDetection(findAttempt(email, attemptId));
+    }
+
+    private LoginAttempt findLatestAttempt(String email) {
+        return loginAttemptRepository.findFirstByEmailOrderByAttemptedAtDescIdDesc(email)
+                .orElseThrow(this::notFound);
+    }
+
+    private LoginAttempt findAttempt(String email, Long attemptId) {
+        return loginAttemptRepository.findById(attemptId)
                 .filter(attempt -> attempt.getEmail().equals(email))
                 .orElseThrow(this::notFound);
+    }
 
-        return calculate(current);
+    private DetectionFeatures calculateForDetection(LoginAttempt current) {
+        LoginFeaturesResponse features = calculate(current);
+        if (!current.isSuccess() || !hasText(current.getIpAddress())) {
+            return new DetectionFeatures(features, null);
+        }
+
+        LocalDateTime at = current.getAttemptedAt();
+        long otherAccounts = loginAttemptRepository.countOtherAccountsWithFailures(
+                current.getEmail(), current.getIpAddress(), at.minusMinutes(FAILURE_WINDOW_MINUTES), at, current.getId());
+        return new DetectionFeatures(features, otherAccounts);
     }
 
     private LoginFeaturesResponse calculate(LoginAttempt current) {
@@ -56,7 +84,7 @@ public class LoginFeatureService {
                 );
 
         LocalDateTime tenMinutesAgo =
-                current.getAttemptedAt().minusMinutes(10);
+                current.getAttemptedAt().minusMinutes(FAILURE_WINDOW_MINUTES);
 
         long failedAttemptsLast10Minutes = previous.stream()
                 .filter(attempt -> !attempt.isSuccess())
@@ -112,8 +140,53 @@ public class LoginFeatureService {
                 verifiedHistory.size(),
                 !verifiedHistory.isEmpty(),
                 newIp,
-                newUserAgent
+                newUserAgent,
+                current.getTrustedDevice(),
+                accountBehavior(current, previous)
         );
+    }
+
+    private AccountBehavior accountBehavior(LoginAttempt current, List<LoginAttempt> previous) {
+        LocalDateTime at = current.getAttemptedAt();
+        LocalDateTime from = at.minusDays(BEHAVIOR_WINDOW_DAYS);
+        var confirmed = previous.stream()
+                .filter(attempt -> !attempt.getAttemptedAt().isBefore(from))
+                .filter(attempt -> attempt.getBehaviorConfirmedAt() != null
+                        && attempt.getBehaviorConfirmedAt().isBefore(at))
+                .toList();
+        int count = confirmed.size();
+        if (count < MIN_CONFIRMED_LOGINS) {
+            return new AccountBehavior(count, null, null, null);
+        }
+
+        int hourBucket = at.getHour() / HOURS_PER_BUCKET;
+        long matchingHour = confirmed.stream()
+                .filter(attempt -> attempt.getAttemptedAt().getHour() / HOURS_PER_BUCKET == hourBucket)
+                .count();
+        double hourFrequency = (double) matchingHour / count;
+
+        var knownDeviceLogins = confirmed.stream()
+                .filter(attempt -> attempt.getBehaviorDeviceId() != null)
+                .toList();
+        Double deviceFrequency = null;
+        Double deviceHourFrequency = null;
+        if (knownDeviceLogins.size() >= MIN_CONFIRMED_LOGINS && current.getTrustedDevice() != null) {
+            if (!current.getTrustedDevice()) {
+                deviceFrequency = 0.0;
+            } else if (current.getBehaviorDeviceId() != null) {
+                var currentDeviceLogins = knownDeviceLogins.stream()
+                        .filter(attempt -> current.getBehaviorDeviceId().equals(attempt.getBehaviorDeviceId()))
+                        .toList();
+                deviceFrequency = (double) currentDeviceLogins.size() / knownDeviceLogins.size();
+                if (!currentDeviceLogins.isEmpty()) {
+                    long deviceHourMatches = currentDeviceLogins.stream()
+                            .filter(attempt -> attempt.getAttemptedAt().getHour() / HOURS_PER_BUCKET == hourBucket)
+                            .count();
+                    deviceHourFrequency = (double) deviceHourMatches / currentDeviceLogins.size();
+                }
+            }
+        }
+        return new AccountBehavior(count, hourFrequency, deviceFrequency, deviceHourFrequency);
     }
 
     private ResponseStatusException notFound() {

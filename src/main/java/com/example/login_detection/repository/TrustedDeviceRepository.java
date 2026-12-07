@@ -1,0 +1,27 @@
+package com.example.login_detection.repository;
+
+import com.example.login_detection.entity.TrustedDevice;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.Instant;
+import java.util.Optional;
+
+public interface TrustedDeviceRepository extends JpaRepository<TrustedDevice, Long> {
+    @Query("""
+            SELECT device.id FROM TrustedDevice device
+            WHERE device.email = :email AND device.tokenDigest = :digest AND device.expiresAt > :now
+            """)
+    Optional<Long> findActiveId(@Param("email") String email, @Param("digest") String digest, @Param("now") Instant now);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<TrustedDevice> findByEmailAndTokenDigestAndExpiresAtAfter(String email, String tokenDigest, Instant now);
+
+    @Modifying
+    @Query("DELETE FROM TrustedDevice device WHERE device.expiresAt <= :now")
+    void deleteExpired(@Param("now") Instant now);
+}

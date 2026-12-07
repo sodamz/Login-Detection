@@ -8,7 +8,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionException;
 
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Locale;
 import java.util.Map;
 
@@ -16,19 +19,23 @@ import java.util.Map;
 public class LoginAttemptService {
 
     public static final String SESSION_ATTEMPT_ID = "LOGIN_ATTEMPT_ID";
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     private static final Logger log =
             LoggerFactory.getLogger(LoginAttemptService.class);
 
     private final LoginAttemptRepository loginAttemptRepository;
     private final DetectionResultService detectionResultService;
+    private final TrustedDeviceService trustedDeviceService;
 
     public LoginAttemptService(
             LoginAttemptRepository loginAttemptRepository,
-            DetectionResultService detectionResultService
+            DetectionResultService detectionResultService,
+            TrustedDeviceService trustedDeviceService
     ) {
         this.loginAttemptRepository = loginAttemptRepository;
         this.detectionResultService = detectionResultService;
+        this.trustedDeviceService = trustedDeviceService;
     }
 
     public RuleDetectionResponse record(
@@ -40,11 +47,15 @@ public class LoginAttemptService {
                 ? ""
                 : email.trim().toLowerCase(Locale.ROOT);
 
+        Long deviceId = success ? trustedDeviceService.findTrustedDeviceId(normalizedEmail, request) : null;
+        Boolean trustedDevice = success ? deviceId != null : null;
         LoginAttempt attempt = new LoginAttempt(
                 limit(normalizedEmail, 100),
                 limit(request.getRemoteAddr(), 45),
                 limit(request.getHeader("User-Agent"), 1000),
-                success
+                success,
+                trustedDevice,
+                deviceId
         );
 
         LoginAttempt saved;
@@ -85,6 +96,15 @@ public class LoginAttemptService {
                     exception.getClass().getSimpleName()
             );
             return null;
+        }
+    }
+
+    // Feed the behavior profile only after the request has received full access.
+    public void confirmSuccessfulLogin(String email, Long attemptId, Long enrolledDeviceId) {
+        try {
+            loginAttemptRepository.confirmBehavior(email, attemptId, enrolledDeviceId, LocalDateTime.now(SEOUL));
+        } catch (DataAccessException | TransactionException exception) {
+            log.warn("로그인 행동 이력을 저장할 수 없습니다. attemptId={}", attemptId);
         }
     }
 

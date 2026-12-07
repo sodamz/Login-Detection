@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Random;
+import java.util.SplittableRandom;
 
 /** Generates independent synthetic feature snapshots for an offline login detection benchmark. */
 public final class MlBenchmarkDatasetGenerator {
@@ -16,17 +17,38 @@ public final class MlBenchmarkDatasetGenerator {
     }
 
     public static void main(String[] args) throws IOException {
-        if (args.length != 1) {
-            throw new IllegalArgumentException("Usage: MlBenchmarkDatasetGenerator <output-parent-directory>");
+        if (args.length < 1 || args.length > 2) {
+            throw new IllegalArgumentException("Usage: MlBenchmarkDatasetGenerator <output-parent-directory> [base-seed]");
         }
 
-        Path parent = Path.of(args[0]).toAbsolutePath();
+        Path parent = Path.of(args[0]);
+        Path output = args.length == 1
+                ? generate(parent, SOURCE, 2026120701L, 2026120702L, 2026120703L)
+                : generate(parent, Long.parseLong(args[1]));
+        System.out.println("Saved synthetic benchmark to: " + output);
+    }
+
+    /** Creates a reproducible alternative dataset in an ID namespace specific to its base seed. */
+    public static Path generate(Path parent, long baseSeed) throws IOException {
+        var splitSeeds = new SplittableRandom(baseSeed);
+        String namespace = SOURCE + "-seed-" + Long.toUnsignedString(baseSeed);
+        return generate(parent, namespace, splitSeeds.nextLong(), splitSeeds.nextLong(), splitSeeds.nextLong());
+    }
+
+    private static Path generate(
+            Path parent,
+            String namespace,
+            long trainingSeed,
+            long validationSeed,
+            long testSeed
+    ) throws IOException {
+        parent = parent.toAbsolutePath();
         Files.createDirectories(parent);
         Path output = Files.createTempDirectory(parent, SOURCE + "-");
 
-        write(output, "train", 2026120701L);
-        write(output, "validation", 2026120702L);
-        write(output, "test", 2026120703L);
+        write(output, namespace, "train", trainingSeed);
+        write(output, namespace, "validation", validationSeed);
+        write(output, namespace, "test", testSeed);
 
         Files.writeString(output.resolve("README.txt"), """
                 SYNTHETIC LOGIN BENCHMARK v2
@@ -49,10 +71,10 @@ public final class MlBenchmarkDatasetGenerator {
                 Choose any threshold on validation and measure its performance on the separate test split.
                 The sampling proportions and results do not estimate live login frequencies or performance.
                 """, StandardCharsets.UTF_8);
-        System.out.println("Saved synthetic benchmark to: " + output);
+        return output;
     }
 
-    private static void write(Path output, String split, long seed) throws IOException {
+    private static void write(Path output, String namespace, String split, long seed) throws IOException {
         var random = new Random(seed);
         var examples = new ArrayList<Example>();
         for (Scenario scenario : Scenario.values()) {
@@ -67,7 +89,7 @@ public final class MlBenchmarkDatasetGenerator {
         try (var writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
             writer.write(MlTrainingEvaluation.HEADER);
             writer.write('\n');
-            String prefix = SOURCE + "-" + split;
+            String prefix = namespace + "-" + split;
             for (int i = 0; i < examples.size(); i++) {
                 Example example = examples.get(i);
                 Features features = example.features();

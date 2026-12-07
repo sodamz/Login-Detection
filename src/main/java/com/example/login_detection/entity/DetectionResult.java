@@ -73,6 +73,24 @@ public class DetectionResult {
     @Column(name = "new_user_agent")
     private Boolean newUserAgent;
 
+    @Column(name = "trusted_device")
+    private Boolean trustedDevice;
+
+    @Column(name = "behavior_history_count")
+    private Integer behaviorHistoryCount;
+
+    @Column(name = "hour_frequency")
+    private Double hourFrequency;
+
+    @Column(name = "device_frequency")
+    private Double deviceFrequency;
+
+    @Column(name = "device_hour_frequency")
+    private Double deviceHourFrequency;
+
+    @Column(name = "other_accounts_failed_same_ip")
+    private Long otherAccountsFailedSameIp;
+
     @Column(name = "analyzed_at", nullable = false, updatable = false)
     private LocalDateTime analyzedAt;
 
@@ -86,13 +104,25 @@ public class DetectionResult {
     @Column(name = "ml_score")
     private Double mlScore;
 
+    @Column(name = "behavior_ml_model_version", length = 80)
+    private String behaviorMlModelVersion;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "behavior_ml_status", length = 30)
+    private LoginMlScorer.Status behaviorMlStatus;
+
+    @Column(name = "behavior_ml_score")
+    private Double behaviorMlScore;
+
     protected DetectionResult() {
     }
 
     public DetectionResult(
             String email,
             RuleDetectionResponse result,
-            LoginMlScorer.Assessment ml
+            LoginMlScorer.Assessment ml,
+            LoginMlScorer.Assessment behaviorMl,
+            Long otherAccountsFailedSameIp
     ) {
         LoginFeaturesResponse features = result.features();
 
@@ -114,10 +144,22 @@ public class DetectionResult {
         this.hasVerifiedHistory = features.hasVerifiedHistory();
         this.newIp = features.newIp();
         this.newUserAgent = features.newUserAgent();
+        this.trustedDevice = features.trustedDevice();
+        this.otherAccountsFailedSameIp = otherAccountsFailedSameIp;
+        var behavior = features.behavior();
+        if (behavior != null) {
+            this.behaviorHistoryCount = behavior.confirmedLoginCount();
+            this.hourFrequency = behavior.hourFrequency();
+            this.deviceFrequency = behavior.deviceFrequency();
+            this.deviceHourFrequency = behavior.deviceHourFrequency();
+        }
 
         this.mlModelVersion = ml.modelVersion();
         this.mlStatus = ml.status();
         this.mlScore = ml.score();
+        this.behaviorMlModelVersion = behaviorMl.modelVersion();
+        this.behaviorMlStatus = behaviorMl.status();
+        this.behaviorMlScore = behaviorMl.score();
         this.analyzedAt = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
     }
 

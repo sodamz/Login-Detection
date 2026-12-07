@@ -2,6 +2,7 @@ package com.example.login_detection.controller;
 
 import com.example.login_detection.service.EmailVerificationService;
 import com.example.login_detection.service.LoginAttemptService;
+import com.example.login_detection.service.TrustedDeviceService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -23,14 +24,20 @@ import java.util.Map;
 public class EmailVerificationController {
 
     private final EmailVerificationService verificationService;
+    private final TrustedDeviceService trustedDeviceService;
+    private final LoginAttemptService loginAttemptService;
 
     private final HttpSessionSecurityContextRepository contextRepository =
             new HttpSessionSecurityContextRepository();
 
     public EmailVerificationController(
-            EmailVerificationService verificationService
+            EmailVerificationService verificationService,
+            TrustedDeviceService trustedDeviceService,
+            LoginAttemptService loginAttemptService
     ) {
         this.verificationService = verificationService;
+        this.trustedDeviceService = trustedDeviceService;
+        this.loginAttemptService = loginAttemptService;
     }
 
     @PostMapping("/send")
@@ -70,9 +77,10 @@ public class EmailVerificationController {
         );
 
         synchronized (session) {
+            Long attemptId = requireAttemptId(session);
             verificationService.verify(
                     authentication.getName(),
-                    requireAttemptId(session),
+                    attemptId,
                     session.getId(),
                     body.code()
             );
@@ -100,6 +108,8 @@ public class EmailVerificationController {
                     request,
                     response
             );
+            Long deviceId = trustedDeviceService.trust(authentication.getName(), request, response);
+            loginAttemptService.confirmSuccessfulLogin(authentication.getName(), attemptId, deviceId);
         }
 
         return Map.of(

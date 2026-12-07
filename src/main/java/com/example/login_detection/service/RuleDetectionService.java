@@ -63,6 +63,11 @@ public class RuleDetectionService {
             reasons.add("IP 또는 User-Agent 비교 자료가 부족합니다.");
         }
 
+        boolean untrustedDevice = Boolean.FALSE.equals(features.trustedDevice());
+        if (untrustedDevice) {
+            reasons.add("이메일 인증으로 등록된 기기인지 확인할 수 없습니다.");
+        }
+
         String riskLevel;
         String recommendedAction;
 
@@ -75,6 +80,9 @@ public class RuleDetectionService {
         } else if (insufficientData) {
             riskLevel = "INSUFFICIENT_DATA";
             recommendedAction = "REQUIRE_ADDITIONAL_AUTH";
+        } else if (untrustedDevice) {
+            riskLevel = "SUSPICIOUS";
+            recommendedAction = "REQUIRE_ADDITIONAL_AUTH";
         } else {
             riskLevel = "NORMAL";
             recommendedAction = "ALLOW";
@@ -86,7 +94,7 @@ public class RuleDetectionService {
 
         return new RuleDetectionResponse(
                 features.attemptId(),
-                "rules-v1",
+                features.trustedDevice() == null ? "rules-v1" : "rules-v2",
                 score,
                 riskLevel,
                 insufficientData,

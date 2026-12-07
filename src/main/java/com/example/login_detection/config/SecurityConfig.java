@@ -144,6 +144,8 @@ public class SecurityConfig {
                                             result.attemptId(),
                                             contextRepository
                                     );
+                                    loginAttemptService.confirmSuccessfulLogin(
+                                            authentication.getName(), result.attemptId(), null);
 
                                     writeJson(
                                             response,
