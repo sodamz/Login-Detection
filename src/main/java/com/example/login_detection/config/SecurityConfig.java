@@ -69,6 +69,12 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 HttpMethod.GET,
+                                "/", "/index.html",
+                                "/login-ui/styles.css", "/login-ui/app.js", "/login-ui/server-room.webp"
+                        ).permitAll()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
                                 "/api/auth/csrf"
                         ).permitAll()
 
@@ -293,7 +299,7 @@ public class SecurityConfig {
         request.changeSessionId();
 
         request.getSession().setAttribute(
-                "LOGIN_ATTEMPT_ID",
+                LoginAttemptService.SESSION_ATTEMPT_ID,
                 attemptId
         );
 

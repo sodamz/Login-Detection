@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f5fa">
+  <title>이상 로그인 탐지</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/login-ui/styles.css">
+  <script src="/login-ui/app.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <div class="workspace">
+      <header class="brand">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3.4 19.2 6v5.9c0 4.4-3.2 7.5-7.2 9-4-1.5-7.2-4.6-7.2-9V6L12 3.4Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m9 12 2 2 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span>Login Detection</span>
+      </header>
+      <div class="content" id="content" aria-busy="true">
+        <p class="loading" id="loading" role="status">로그인 상태를 확인하는 중이에요.</p>
+        <div class="tabs" id="tabs" aria-label="계정 메뉴" hidden>
+          <button type="button" data-go="login" aria-current="page">로그인</button>
+          <button type="button" data-go="signup">회원가입</button>
+        </div>
+        <section id="login" class="screen" aria-labelledby="login-title" hidden>
+          <h1 id="login-title" tabindex="-1">로그인</h1>
+          <p class="subtitle">이메일과 비밀번호를 입력해 주세요.</p>
+          <form id="login-form">
+            <label for="login-email">이메일</label>
+            <input id="login-email" name="email" type="email" autocomplete="username" maxlength="100" placeholder="name@example.com" required>
+            <label for="login-password">비밀번호</label>
+            <div class="password">
+              <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="비밀번호 입력" required>
+              <button type="button" class="text-button password-toggle" data-password="login-password" aria-label="비밀번호 표시" aria-pressed="false">보기</button>
+            </div>
+            <button type="submit" class="primary">로그인</button>
+          </form>
+        </section>
+        <section id="signup" class="screen" aria-labelledby="signup-title" hidden>
+          <h1 id="signup-title" tabindex="-1">회원가입</h1>
+          <p class="subtitle">인증번호를 받을 수 있는 이메일을 사용해 주세요.</p>
+          <form id="signup-form">
+            <label for="signup-name">이름</label>
+            <input id="signup-name" name="username" autocomplete="name" maxlength="50" placeholder="이름 입력" required>
+            <label for="signup-email">이메일</label>
+            <input id="signup-email" name="email" type="email" autocomplete="username" maxlength="100" placeholder="name@example.com" required>
+            <label for="signup-password">비밀번호</label>
+            <div class="password">
+              <input id="signup-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" placeholder="8자 이상" required>
+              <button type="button" class="text-button password-toggle" data-password="signup-password" aria-label="비밀번호 표시" aria-pressed="false">보기</button>
+            </div>
+            <button type="submit" class="primary">회원가입</button>
+          </form>
+        </section>
+        <section id="mfa" class="screen" aria-labelledby="mfa-title" hidden>
+          <h1 id="mfa-title" tabindex="-1">이메일 인증</h1>
+          <p class="subtitle">가입한 이메일로 인증번호를 받아 로그인을 완료하세요.</p>
+          <form id="mfa-form">
+            <button type="button" class="secondary send-button" id="send-code">인증번호 받기</button>
+            <label for="mfa-code">인증번호</label>
+            <input id="mfa-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="숫자 6자리" required disabled>
+            <button type="submit" id="verify-code" class="primary" disabled>인증하고 로그인</button>
+          </form>
+          <button type="button" class="text-button alternate" data-logout>다른 계정으로 로그인</button>
+        </section>
+        <section id="done" class="screen" aria-labelledby="done-title" hidden>
+          <span class="done-icon" aria-hidden="true">✓</span>
+          <h1 id="done-title" tabindex="-1">로그인 완료</h1>
+          <dl class="account" id="account" hidden>
+            <div id="account-identity">
+              <dt>로그인한 계정</dt>
+              <dd id="account-email"></dd>
+            </div>
+            <div>
+              <dt>현재 세션</dt>
+              <dd id="member-session-status">로그인됨</dd>
+            </div>
+            <div id="member-session-mfa" hidden>
+              <dt>이메일 추가 인증</dt>
+              <dd id="member-mfa-status"></dd>
+            </div>
+          </dl>
+          <section class="member-history" aria-labelledby="member-history-title">
+            <div class="history-heading">
+              <div>
+                <h2 id="member-history-title">최근 로그인 시도</h2>
+                <p>한국 시간 기준</p>
+              </div>
+              <button type="button" class="text-button history-refresh" id="history-refresh">새로고침</button>
+            </div>
+            <p class="history-message" id="history-message" role="status"></p>
+            <ol class="history-list" id="history-list" aria-label="최근 로그인 시도 목록" tabindex="0"></ol>
+          </section>
+          <button type="button" class="secondary logout" data-logout>로그아웃</button>
+        </section>
+        <p id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+      </div>
+    </div>
+    <aside class="hero" aria-label="이상 로그인 탐지">
+      <div class="hero-copy">
+        <p class="hero-title">이상 로그인<br>탐지 시스템</p>
+        <p class="hero-description">로그인 환경을 분석하고, 필요할 때 이메일로 한 번 더 확인해요.</p>
+      </div>
+    </aside>
+  </main>
+</body>
+</html>

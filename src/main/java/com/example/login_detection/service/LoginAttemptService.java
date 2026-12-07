@@ -15,6 +15,8 @@ import java.util.Map;
 @Service
 public class LoginAttemptService {
 
+    public static final String SESSION_ATTEMPT_ID = "LOGIN_ATTEMPT_ID";
+
     private static final Logger log =
             LoggerFactory.getLogger(LoginAttemptService.class);
 

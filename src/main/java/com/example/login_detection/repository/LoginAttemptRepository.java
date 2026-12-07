@@ -12,6 +12,10 @@ import java.util.Optional;
 public interface LoginAttemptRepository
         extends JpaRepository<LoginAttempt, Long> {
 
+    List<LoginAttempt> findTop10ByEmailOrderByAttemptedAtDescIdDesc(String email);
+
+    Optional<LoginAttempt> findByIdAndEmail(Long id, String email);
+
     Optional<LoginAttempt> findFirstByEmailOrderByAttemptedAtDescIdDesc(
             String email
     );

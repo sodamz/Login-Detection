@@ -1,6 +1,7 @@
 package com.example.login_detection.controller;
 
 import com.example.login_detection.service.EmailVerificationService;
+import com.example.login_detection.service.LoginAttemptService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -131,7 +132,7 @@ public class EmailVerificationController {
     }
 
     private Long requireAttemptId(HttpSession session) {
-        Object value = session.getAttribute("LOGIN_ATTEMPT_ID");
+        Object value = session.getAttribute(LoginAttemptService.SESSION_ATTEMPT_ID);
 
         if (!(value instanceof Long attemptId)) {
             throw new ResponseStatusException(
