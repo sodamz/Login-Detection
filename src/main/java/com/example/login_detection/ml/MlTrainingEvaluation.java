@@ -103,6 +103,10 @@ public final class MlTrainingEvaluation {
 
     // This strict reader supports the generator's unquoted CSV schema, not arbitrary CSV.
     static List<Row> parse(byte[] bytes, String expectedSplit) {
+        return parse(bytes, expectedSplit, "synthetic-v1");
+    }
+
+    static List<Row> parse(byte[] bytes, String expectedSplit, String expectedSource) {
         List<String> lines = new String(bytes, StandardCharsets.UTF_8).lines().toList();
         if (lines.isEmpty() || !lines.getFirst().equals(HEADER))
             throw new IllegalArgumentException(expectedSplit + ": unexpected CSV header");
@@ -113,7 +117,7 @@ public final class MlTrainingEvaluation {
                 String[] c = line.split(",", -1);
                 if (c.length != 12 || line.contains("\"") || Arrays.stream(c).anyMatch(s -> !s.equals(s.strip())))
                     throw new IllegalArgumentException("Expected 12 unquoted fields without padding");
-                if (!c[0].equals("synthetic-v1") || !c[1].equals(expectedSplit))
+                if (!c[0].equals(expectedSource) || !c[1].equals(expectedSplit))
                     throw new IllegalArgumentException("Wrong source or split");
                 for (int n : new int[]{2, 3, 4})
                     if (!c[n].matches("[A-Za-z0-9_-]+")) throw new IllegalArgumentException("Invalid metadata field");
@@ -165,7 +169,7 @@ public final class MlTrainingEvaluation {
                 throw new IllegalArgumentException(name + ": both labels required among scoreable cases");
         }
     }
-    private static List<Scored> score(IsolationForestModel model, List<Row> rows) {
+    static List<Scored> score(IsolationForestModel model, List<Row> rows) {
         return rows.stream().map(r -> new Scored(r, r.vector == null ? null : model.score(r.vector))).toList();
     }
 

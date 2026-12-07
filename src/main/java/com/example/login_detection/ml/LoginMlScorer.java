@@ -11,8 +11,8 @@ import java.io.IOException;
 @Component
 public class LoginMlScorer {
     private static final Logger log = LoggerFactory.getLogger(LoginMlScorer.class);
-    private static final String TRAINING_DATA = "synthetic-v1-8412130074220791819";
-    private static final String MODEL_VERSION = "iforest-v1-" + TRAINING_DATA;
+    private static final String TRAINING_DATA = "synthetic-v2";
+    private static final String MODEL_VERSION = "iforest-v2-" + TRAINING_DATA;
 
     public enum Status {
         SCORED, INSUFFICIENT_DATA, MODEL_UNAVAILABLE, SCORING_ERROR
@@ -29,7 +29,7 @@ public class LoginMlScorer {
     private IsolationForestModel loadModel() {
         var trainingFile = new ClassPathResource("ml/" + TRAINING_DATA + "/train.csv");
         try (var input = trainingFile.getInputStream()) {
-            var rows = MlTrainingEvaluation.parse(input.readAllBytes(), "train");
+            var rows = MlTrainingEvaluation.parse(input.readAllBytes(), "train", TRAINING_DATA);
             return MlTrainingEvaluation.fitTrainingRows(rows);
         } catch (IOException | RuntimeException exception) {
             log.error("ML 모델 초기화 실패. modelVersion={}", MODEL_VERSION, exception);
