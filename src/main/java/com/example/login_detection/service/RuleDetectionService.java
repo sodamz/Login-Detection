@@ -52,6 +52,20 @@ public class RuleDetectionService {
             Integer fingerprintMismatches,
             Boolean mlStepUp
     ) {
+        return evaluate(features, fingerprintMismatches, mlStepUp, null);
+    }
+
+    /**
+     * unexplainedFailures counts recent password failures that were not the real password with a common typo
+     * (null when not checked). On a trusted device any such failure turns an otherwise allowed login into a
+     * step-up: an attacker's guesses are not typos of the real password. It never adds to the risk score.
+     */
+    public RuleDetectionResponse evaluate(
+            LoginFeaturesResponse features,
+            Integer fingerprintMismatches,
+            Boolean mlStepUp,
+            Long unexplainedFailures
+    ) {
         int score = 0;
         List<String> reasons = new ArrayList<>();
 
@@ -98,6 +112,12 @@ public class RuleDetectionService {
             reasons.add("신뢰 기기의 브라우저 특징이 마지막 이메일 인증 때와 " + fingerprintMismatches + "개 다릅니다.");
         }
 
+        boolean guessedPassword = Boolean.TRUE.equals(features.trustedDevice())
+                && unexplainedFailures != null && unexplainedFailures > 0;
+        if (guessedPassword) {
+            reasons.add("직전 10분간 오타로 보기 어려운 비밀번호 실패가 " + unexplainedFailures + "회 있습니다.");
+        }
+
         boolean mlRisk = Boolean.TRUE.equals(mlStepUp);
         if (mlRisk) {
             reasons.add("ML 행동 분석 점수가 추가 인증 기준 이상입니다.");
@@ -115,7 +135,7 @@ public class RuleDetectionService {
         } else if (insufficientData) {
             riskLevel = "INSUFFICIENT_DATA";
             recommendedAction = "REQUIRE_ADDITIONAL_AUTH";
-        } else if (untrustedDevice || fingerprintChanged || mlRisk) {
+        } else if (untrustedDevice || fingerprintChanged || mlRisk || guessedPassword) {
             riskLevel = "SUSPICIOUS";
             recommendedAction = "REQUIRE_ADDITIONAL_AUTH";
         } else {
@@ -129,7 +149,7 @@ public class RuleDetectionService {
 
         return new RuleDetectionResponse(
                 features.attemptId(),
-                ruleVersion(features, fingerprintMismatches, mlStepUp),
+                ruleVersion(features, fingerprintMismatches, mlStepUp, unexplainedFailures),
                 score,
                 riskLevel,
                 insufficientData,
@@ -141,9 +161,10 @@ public class RuleDetectionService {
     }
 
     private static String ruleVersion(
-            LoginFeaturesResponse features, Integer fingerprintMismatches, Boolean mlStepUp
+            LoginFeaturesResponse features, Integer fingerprintMismatches, Boolean mlStepUp, Long unexplainedFailures
     ) {
         if (features.trustedDevice() == null) return "rules-v1";
+        if (unexplainedFailures != null) return "rules-v5";
         if (mlStepUp != null) return "rules-v4";
         return fingerprintMismatches == null ? "rules-v2" : "rules-v3";
     }

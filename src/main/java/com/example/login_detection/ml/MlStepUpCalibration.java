@@ -35,7 +35,11 @@ public final class MlStepUpCalibration {
     record Cutoffs(double v9, double v8, double notifyV9, double notifyV8, int population) {
     }
 
-    private enum Policy { RULES, RULES_FINGERPRINT, RULES_FINGERPRINT_ML }
+    /**
+     * RULES_FP_ML_FAILURES adds the rules-v5 step-up on recent password failures. The synthetic logins do not say
+     * which failures were typos of the real password, so it treats none as one: the worst case for normal users.
+     */
+    private enum Policy { RULES, RULES_FINGERPRINT, RULES_FINGERPRINT_ML, RULES_FP_ML_FAILURES }
 
     private enum Outcome { ALLOWED, NOTIFIED, STEP_UP, BLOCKED }
 
@@ -82,6 +86,7 @@ public final class MlStepUpCalibration {
             Outcome base = rules();
             if (base != Outcome.ALLOWED || policy == Policy.RULES) return base;
             if (c.mismatches() > 0) return Outcome.STEP_UP;
+            if (policy == Policy.RULES_FP_ML_FAILURES && failures() > 0) return Outcome.STEP_UP;
             if (policy == Policy.RULES_FINGERPRINT || routedScore() == null) return Outcome.ALLOWED;
             if (routedScore() >= (usesV9() ? cutoffs.v9() : cutoffs.v8())) return Outcome.STEP_UP;
             if (routedScore() >= (usesV9() ? cutoffs.notifyV9() : cutoffs.notifyV8())) return Outcome.NOTIFIED;

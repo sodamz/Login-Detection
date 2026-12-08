@@ -65,6 +65,10 @@ public class LoginAttempt {
     @Column(name = "behavior_confirmed_at")
     private LocalDateTime behaviorConfirmedAt;
 
+    // On a failed attempt: whether the password was the real one with a common typo (see PasswordTypoChecker).
+    @Column(name = "typo_near_miss", updatable = false)
+    private Boolean typoNearMiss;
+
     // SHA-256 of the "this wasn't me" link token sent in a new-login notification.
     @Column(name = "report_token_hash", length = 64, unique = true)
     private String reportTokenHash;
@@ -165,6 +169,17 @@ public class LoginAttempt {
 
     public LocalDateTime getAttemptedAt() {
         return attemptedAt;
+    }
+
+    public Boolean getTypoNearMiss() {
+        return typoNearMiss;
+    }
+
+    public void recordTypoNearMiss(boolean nearMiss) {
+        if (success) {
+            throw new IllegalStateException("Only failed attempts have a typo check.");
+        }
+        this.typoNearMiss = nearMiss;
     }
 
     public void issueReportToken(String tokenHash) {

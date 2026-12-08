@@ -63,7 +63,8 @@ public class DetectionResultService {
         LoginMlScorer.Assessment behaviorMl =
                 loginMlScorer.assessBehavior(features, otherAccounts, otpFailures, enrollmentAge, lastMfaAge);
         RuleDetectionResponse result = ruleDetectionService.evaluate(
-                features, detection.deviceFingerprintMismatches(), mlStepUpPolicy.requiresStepUp(behaviorMl));
+                features, detection.deviceFingerprintMismatches(), mlStepUpPolicy.requiresStepUp(behaviorMl),
+                detection.unexplainedFailures());
         if ("ALLOW".equals(result.recommendedAction()) && mlStepUpPolicy.notifiesOwner(behaviorMl)) {
             result = result.withOwnerNotification();
         }

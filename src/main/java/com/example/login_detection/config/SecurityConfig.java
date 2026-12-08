@@ -4,6 +4,7 @@ import com.example.login_detection.dto.RuleDetectionResponse;
 import com.example.login_detection.repository.UserRepository;
 import com.example.login_detection.service.LoginAttemptService;
 import com.example.login_detection.service.LoginNotificationService;
+import com.example.login_detection.service.PasswordTypoChecker;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
@@ -54,7 +55,8 @@ public class SecurityConfig {
             HttpSecurity http,
             LoginAttemptService loginAttemptService,
             UserRepository userRepository,
-            LoginNotificationService loginNotificationService
+            LoginNotificationService loginNotificationService,
+            PasswordTypoChecker passwordTypoChecker
     ) throws Exception {
 
         var contextRepository =
@@ -227,10 +229,11 @@ public class SecurityConfig {
                         })
 
                         .failureHandler((request, response, exception) -> {
-                            loginAttemptService.record(
-                                    request.getParameter("email"),
+                            String email = request.getParameter("email");
+                            loginAttemptService.recordFailure(
+                                    email,
                                     request,
-                                    false
+                                    passwordTypoChecker.isNearMissTypo(email, request.getParameter("password"))
                             );
 
                             // 로그인 실패 시 기존 세션도 정리

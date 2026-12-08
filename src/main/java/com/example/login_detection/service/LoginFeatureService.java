@@ -27,7 +27,9 @@ public class LoginFeatureService {
             Long otherAccountsFailedSameIp,
             Long trustedDeviceAgeSeconds,
             Long trustedDeviceLastMfaAgeSeconds,
-            Integer deviceFingerprintMismatches
+            Integer deviceFingerprintMismatches,
+            // Failures in the failure window that PasswordTypoChecker did not recognise as typos.
+            long unexplainedFailures
     ) {
     }
 
@@ -71,34 +73,43 @@ public class LoginFeatureService {
     }
 
     private DetectionFeatures calculateForDetection(LoginAttempt current) {
-        LoginFeaturesResponse features = calculate(current);
+        List<LoginAttempt> previous = previousAttempts(current);
+        LoginFeaturesResponse features = calculate(current, previous);
         LocalDateTime at = current.getAttemptedAt();
+        long unexplainedFailures = recentFailures(previous, at)
+                .filter(attempt -> !Boolean.TRUE.equals(attempt.getTypoNearMiss()))
+                .count();
         Long otherAccounts = current.isSuccess() && hasText(current.getIpAddress())
                 ? loginAttemptRepository.countOtherAccountsWithFailures(
                         current.getEmail(), current.getIpAddress(), at.minusMinutes(FAILURE_WINDOW_MINUTES), at, current.getId())
                 : null;
         return new DetectionFeatures(features, otherAccounts,
                 current.getTrustedDeviceAgeSeconds(), current.getTrustedDeviceLastMfaAgeSeconds(),
-                current.getDeviceFingerprintMismatches());
+                current.getDeviceFingerprintMismatches(), unexplainedFailures);
+    }
+
+    private List<LoginAttempt> previousAttempts(LoginAttempt current) {
+        return loginAttemptRepository.findPreviousAttempts(
+                current.getEmail(),
+                current.getAttemptedAt(),
+                current.getId()
+        );
+    }
+
+    private static java.util.stream.Stream<LoginAttempt> recentFailures(List<LoginAttempt> previous, LocalDateTime at) {
+        LocalDateTime windowStart = at.minusMinutes(FAILURE_WINDOW_MINUTES);
+        return previous.stream()
+                .filter(attempt -> !attempt.isSuccess())
+                .filter(attempt -> !attempt.getAttemptedAt().isBefore(windowStart));
     }
 
     private LoginFeaturesResponse calculate(LoginAttempt current) {
+        return calculate(current, previousAttempts(current));
+    }
 
-        List<LoginAttempt> previous =
-                loginAttemptRepository.findPreviousAttempts(
-                        current.getEmail(),
-                        current.getAttemptedAt(),
-                        current.getId()
-                );
+    private LoginFeaturesResponse calculate(LoginAttempt current, List<LoginAttempt> previous) {
 
-        LocalDateTime tenMinutesAgo =
-                current.getAttemptedAt().minusMinutes(FAILURE_WINDOW_MINUTES);
-
-        long failedAttemptsLast10Minutes = previous.stream()
-                .filter(attempt -> !attempt.isSuccess())
-                .filter(attempt ->
-                        !attempt.getAttemptedAt().isBefore(tenMinutesAgo))
-                .count();
+        long failedAttemptsLast10Minutes = recentFailures(previous, current.getAttemptedAt()).count();
 
         Long secondsSincePreviousAttempt = previous.isEmpty()
                 ? null

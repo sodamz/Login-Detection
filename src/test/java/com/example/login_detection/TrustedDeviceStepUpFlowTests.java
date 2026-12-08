@@ -87,24 +87,76 @@ class TrustedDeviceStepUpFlowTests {
         assertEquals("AUTHENTICATED", login(new MockHttpSession(), renewed, "Europe/Paris"));
     }
 
+    /**
+     * On a trusted device a failure that is the real password with a common typo is forgiven, while a failure that
+     * looks like a guess makes the following successful login ask for an email code.
+     */
+    @Test
+    void guessedPasswordFailureOnTrustedDeviceRequiresEmailButTyposDoNot() throws Exception {
+        String account = "typo@example.test";
+        var signup = new MockHttpSession();
+        mvc.perform(withCsrf(post("/api/auth/signup"), signup)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("email", account, "username", "Typo", "password", PASSWORD))));
+        var first = new MockHttpSession();
+        assertEquals("MFA_REQUIRED", login(first, null, "Asia/Seoul", account, PASSWORD));
+        Cookie device = verifyEmail(first, account);
+
+        // Caps lock left on, then the right password: allowed without a code.
+        assertEquals(401, failedStatus(device, account, swapCase(PASSWORD)));
+        assertEquals(Boolean.TRUE, latestAttempt(account).getTypoNearMiss());
+        assertEquals("AUTHENTICATED", login(new MockHttpSession(), device, "Asia/Seoul", account, PASSWORD));
+
+        // A different password first: the successful login now needs the email code.
+        assertEquals(401, failedStatus(device, account, "Summer2024!"));
+        assertEquals(Boolean.FALSE, latestAttempt(account).getTypoNearMiss());
+        assertEquals("MFA_REQUIRED", login(new MockHttpSession(), device, "Asia/Seoul", account, PASSWORD));
+    }
+
+    private int failedStatus(Cookie device, String account, String password) throws Exception {
+        var request = withCsrf(post("/api/auth/login"), new MockHttpSession())
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("email", account)
+                .param("password", password)
+                .cookie(device);
+        return mvc.perform(request).andReturn().getResponse().getStatus();
+    }
+
+    private static String swapCase(String value) {
+        var swapped = new StringBuilder();
+        for (char c : value.toCharArray()) {
+            swapped.append(Character.isUpperCase(c) ? Character.toLowerCase(c) : Character.toUpperCase(c));
+        }
+        return swapped.toString();
+    }
+
     private String login(MockHttpSession session, Cookie device, String browserTimeZone) throws Exception {
+        return login(session, device, browserTimeZone, EMAIL, PASSWORD);
+    }
+
+    private String login(MockHttpSession session, Cookie device, String browserTimeZone, String account,
+                         String password) throws Exception {
         timeZone = browserTimeZone;
         var request = withCsrf(post("/api/auth/login"), session)
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .param("email", EMAIL)
-                .param("password", PASSWORD);
+                .param("email", account)
+                .param("password", password);
         if (device != null) request.cookie(device);
         MvcResult result = mvc.perform(request).andReturn();
         return json.readTree(result.getResponse().getContentAsString()).path("status").asString();
     }
 
     private Cookie verifyEmail(MockHttpSession session) throws Exception {
+        return verifyEmail(session, EMAIL);
+    }
+
+    private Cookie verifyEmail(MockHttpSession session, String account) throws Exception {
         // The service allows one code per account per 60 seconds; forget earlier sends instead of waiting.
         ((Map<?, ?>) ReflectionTestUtils.getField(verification, "states")).clear();
         var sent = mvc.perform(withCsrf(post("/api/auth/email/send"), session)).andReturn().getResponse();
         assertEquals(200, sent.getStatus(), sent.getContentAsString());
         var code = ArgumentCaptor.forClass(String.class);
-        verify(email, atLeastOnce()).sendVerificationCode(eq(EMAIL), code.capture());
+        verify(email, atLeastOnce()).sendVerificationCode(eq(account), code.capture());
         MvcResult result = mvc.perform(withCsrf(post("/api/auth/email/verify"), session)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("code", code.getValue()))))
@@ -130,6 +182,10 @@ class TrustedDeviceStepUpFlowTests {
     }
 
     private com.example.login_detection.entity.LoginAttempt latestAttempt() {
-        return attempts.findFirstByEmailOrderByAttemptedAtDescIdDesc(EMAIL).orElseThrow();
+        return latestAttempt(EMAIL);
+    }
+
+    private com.example.login_detection.entity.LoginAttempt latestAttempt(String account) {
+        return attempts.findFirstByEmailOrderByAttemptedAtDescIdDesc(account).orElseThrow();
     }
 }
