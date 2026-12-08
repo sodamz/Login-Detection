@@ -1,5 +1,6 @@
 package com.example.login_detection.entity;
 
+import com.example.login_detection.service.NetworkLocation;
 import jakarta.persistence.*;
 
 import java.time.LocalDateTime;
@@ -75,6 +76,23 @@ public class LoginAttempt {
 
     @Column(name = "reported_at")
     private LocalDateTime reportedAt;
+
+    // Where the IP address (or the demo's simulated location) places the login. Null when unknown.
+    @Column(name = "network_country", length = 2, updatable = false)
+    private String networkCountry;
+
+    @Column(name = "network_place", length = 100, updatable = false)
+    private String networkPlace;
+
+    @Column(name = "network_latitude", updatable = false)
+    private Double networkLatitude;
+
+    @Column(name = "network_longitude", updatable = false)
+    private Double networkLongitude;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "network_kind", length = 20, updatable = false, columnDefinition = "varchar(20)")
+    private NetworkLocation.Kind networkKind;
 
     @Column(name = "attempted_at", nullable = false, updatable = false)
     private LocalDateTime attemptedAt;
@@ -169,6 +187,21 @@ public class LoginAttempt {
 
     public LocalDateTime getAttemptedAt() {
         return attemptedAt;
+    }
+
+    public void recordNetwork(NetworkLocation location) {
+        if (location == null) return;
+        networkCountry = location.country();
+        networkPlace = location.place();
+        networkLatitude = location.latitude();
+        networkLongitude = location.longitude();
+        networkKind = location.kind();
+    }
+
+    /** The recorded network, or null when the login's location was unknown. */
+    public NetworkLocation getNetwork() {
+        return networkKind == null ? null
+                : new NetworkLocation(networkCountry, networkPlace, networkLatitude, networkLongitude, networkKind);
     }
 
     public Boolean getTypoNearMiss() {

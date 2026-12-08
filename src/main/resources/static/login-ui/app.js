@@ -160,6 +160,7 @@ function renderHistory(attempts, currentAttempt) {
 
     const details = document.createElement("p");
     const labels = [attempt.browser || "브라우저 정보 없음"];
+    if (attempt.network) labels.push(attempt.network);
     if (attempt.emailVerification === "VERIFIED") labels.push("이메일 인증 완료");
     if (attempt.attemptId === currentAttempt?.attemptId) labels.push("현재 세션");
     details.textContent = labels.join(" · ");
@@ -228,12 +229,41 @@ function deviceHeaders() {
   return headers;
 }
 
+// Demo only: when the server runs with login.network.simulation=true, the login screen can pretend to connect
+// from another place. The choice lasts for this tab.
+const DEMO_LOCATION_KEY = "demoLocation";
+let demoLocationHeaderName = "";
+
+function demoLocationHeader() {
+  const place = sessionStorage.getItem(DEMO_LOCATION_KEY);
+  return demoLocationHeaderName && place ? { [demoLocationHeaderName]: place } : {};
+}
+
+async function loadDemoLocations() {
+  try {
+    const response = await fetch("/api/auth/network/simulation", { cache: "no-store" });
+    const result = response.ok ? await response.json() : null;
+    if (!result?.enabled || !Array.isArray(result.presets)) return;
+    demoLocationHeaderName = result.header;
+    const select = byId("demo-location");
+    select.append(...result.presets.map(({ id, label }) => new Option(label, id)));
+    select.value = sessionStorage.getItem(DEMO_LOCATION_KEY) || "";
+    select.addEventListener("change", () => {
+      if (select.value) sessionStorage.setItem(DEMO_LOCATION_KEY, select.value);
+      else sessionStorage.removeItem(DEMO_LOCATION_KEY);
+    });
+    byId("demo-location-field").hidden = false;
+  } catch {
+    // Without the demo picker the login works as usual.
+  }
+}
+
 async function api(path, options = {}) {
   const response = await fetch("/api/auth" + path, {
     cache: "no-store",
     credentials: "same-origin",
     ...options,
-    headers: { ...deviceHeaders(), ...options.headers },
+    headers: { ...deviceHeaders(), ...demoLocationHeader(), ...options.headers },
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(response.status, payload);
@@ -485,6 +515,8 @@ async function restoreSession() {
     content.setAttribute("aria-busy", "false");
   }
 }
+
+loadDemoLocations();
 
 if (reportToken) {
   showScreen("login-report", { focus: false });

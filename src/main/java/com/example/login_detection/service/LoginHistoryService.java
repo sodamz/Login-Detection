@@ -72,27 +72,33 @@ public class LoginHistoryService {
         String time = attempt.getAttemptedAt().atZone(SEOUL).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
         var browser = browserName(attempt.getUserAgent());
         var id = attempt.getId();
+        var network = place(attempt.getNetwork());
 
         if (!attempt.isSuccess()) {
-            return new Attempt(id, time, browser, Outcome.FAILED, EmailVerification.NOT_APPLICABLE);
+            return new Attempt(id, time, browser, Outcome.FAILED, EmailVerification.NOT_APPLICABLE, network);
         }
         if (attempt.getTrustStatus() == TrustStatus.VERIFIED) {
-            return new Attempt(id, time, browser, Outcome.AUTHENTICATED, EmailVerification.VERIFIED);
+            return new Attempt(id, time, browser, Outcome.AUTHENTICATED, EmailVerification.VERIFIED, network);
         }
         if ("ALLOW".equals(action)) {
-            return new Attempt(id, time, browser, Outcome.AUTHENTICATED, EmailVerification.NOT_REQUIRED);
+            return new Attempt(id, time, browser, Outcome.AUTHENTICATED, EmailVerification.NOT_REQUIRED, network);
         }
         if (currentSession) {
-            return new Attempt(id, time, browser, Outcome.AUTHENTICATED, EmailVerification.UNKNOWN);
+            return new Attempt(id, time, browser, Outcome.AUTHENTICATED, EmailVerification.UNKNOWN, network);
         }
         if ("REQUIRE_ADDITIONAL_AUTH".equals(action)) {
-            return new Attempt(id, time, browser, Outcome.MFA_REQUIRED, EmailVerification.REQUIRED);
+            return new Attempt(id, time, browser, Outcome.MFA_REQUIRED, EmailVerification.REQUIRED, network);
         }
         if ("RESTRICT_ACCESS".equals(action)) {
-            return new Attempt(id, time, browser, Outcome.ACCESS_RESTRICTED, EmailVerification.NOT_APPLICABLE);
+            return new Attempt(id, time, browser, Outcome.ACCESS_RESTRICTED, EmailVerification.NOT_APPLICABLE, network);
         }
 
-        return new Attempt(id, time, browser, Outcome.UNKNOWN, EmailVerification.UNKNOWN);
+        return new Attempt(id, time, browser, Outcome.UNKNOWN, EmailVerification.UNKNOWN, network);
+    }
+
+    private static String place(NetworkLocation network) {
+        if (network == null) return null;
+        return network.located() ? network.place() + " · " + network.kind().label() : network.kind().label();
     }
 
     private String browserName(String userAgent) {

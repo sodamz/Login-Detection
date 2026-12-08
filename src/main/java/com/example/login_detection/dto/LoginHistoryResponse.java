@@ -12,7 +12,9 @@ public record LoginHistoryResponse(
             String attemptedAt,
             String browser,
             Outcome outcome,
-            EmailVerification emailVerification
+            EmailVerification emailVerification,
+            // Where the login came from, e.g. "도쿄 · 가정·회사 인터넷"; null when unknown.
+            String network
     ) {
     }
 

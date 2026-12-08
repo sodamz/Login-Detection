@@ -258,3 +258,22 @@ form > label:not(:first-child) { margin-top: 17px; }
 
 #login-report-confirm { width: 100%; }
 #login-report-cancel { display: block; }
+
+/* Demo-only location picker (login.network.simulation=true) */
+.demo-location {
+  margin: 4px 0 18px;
+  padding: 12px 14px;
+  border: 1px dashed #b9a3dc;
+  border-radius: 10px;
+  background: #f8f4fe;
+}
+.demo-location select {
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  background: #fff;
+}
+.demo-location p { margin: 8px 0 0; color: var(--muted); font-size: .85rem; line-height: 1.5; }

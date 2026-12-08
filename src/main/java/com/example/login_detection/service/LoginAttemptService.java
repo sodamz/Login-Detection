@@ -29,15 +29,18 @@ public class LoginAttemptService {
     private final LoginAttemptRepository loginAttemptRepository;
     private final DetectionResultService detectionResultService;
     private final TrustedDeviceService trustedDeviceService;
+    private final NetworkLocator networkLocator;
 
     public LoginAttemptService(
             LoginAttemptRepository loginAttemptRepository,
             DetectionResultService detectionResultService,
-            TrustedDeviceService trustedDeviceService
+            TrustedDeviceService trustedDeviceService,
+            NetworkLocator networkLocator
     ) {
         this.loginAttemptRepository = loginAttemptRepository;
         this.detectionResultService = detectionResultService;
         this.trustedDeviceService = trustedDeviceService;
+        this.networkLocator = networkLocator;
     }
 
     /** Records a failed password attempt, noting whether it was the real password with a common typo. */
@@ -82,6 +85,7 @@ public class LoginAttemptService {
         if (typoNearMiss != null) {
             attempt.recordTypoNearMiss(typoNearMiss);
         }
+        attempt.recordNetwork(networkLocator.locate(request));
 
         LoginAttempt saved;
 

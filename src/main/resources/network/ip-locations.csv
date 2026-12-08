@@ -1,0 +1,8 @@
+# cidr,country,place,latitude,longitude,kind
+# Demo only: the RFC 5737 (IPv4) and RFC 3849 (IPv6) documentation ranges never appear on the internet.
+# For real use, set login.network.table to a CSV in this format exported from an IP geolocation database.
+192.0.2.0/24,KR,서울,37.5665,126.9780,RESIDENTIAL
+198.51.100.0/24,JP,도쿄,35.6762,139.6503,RESIDENTIAL
+203.0.113.0/25,US,미국 버지니아,39.0438,-77.4874,HOSTING
+203.0.113.128/25,NL,암스테르담,52.3676,4.9041,VPN
+2001:db8::/32,KR,부산,35.1796,129.0756,MOBILE

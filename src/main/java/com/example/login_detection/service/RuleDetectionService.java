@@ -82,6 +82,22 @@ public class RuleDetectionService {
             Long unexplainedFailures,
             Boolean mlConfirmsSingleMismatch
     ) {
+        return evaluate(features, fingerprintMismatches, mlStepUp, unexplainedFailures, mlConfirmsSingleMismatch, null);
+    }
+
+    /**
+     * network compares the login's network with the account's confirmed logins (null when not checked): a new
+     * country, a far place, an unseen cloud/VPN network or impossible travel turns an otherwise allowed login into
+     * an email step-up. Like the other signals it never adds to the risk score.
+     */
+    public RuleDetectionResponse evaluate(
+            LoginFeaturesResponse features,
+            Integer fingerprintMismatches,
+            Boolean mlStepUp,
+            Long unexplainedFailures,
+            Boolean mlConfirmsSingleMismatch,
+            NetworkSignalService.Assessment network
+    ) {
         int score = 0;
         List<String> reasons = new ArrayList<>();
 
@@ -143,6 +159,11 @@ public class RuleDetectionService {
             reasons.add("ML 행동 분석 점수가 추가 인증 기준 이상입니다.");
         }
 
+        boolean networkRisk = network != null && network.stepUp();
+        if (network != null) {
+            reasons.addAll(network.reasons());
+        }
+
         String riskLevel;
         String recommendedAction;
 
@@ -155,7 +176,7 @@ public class RuleDetectionService {
         } else if (insufficientData) {
             riskLevel = "INSUFFICIENT_DATA";
             recommendedAction = "REQUIRE_ADDITIONAL_AUTH";
-        } else if (untrustedDevice || fingerprintChanged || mlRisk || guessedPassword) {
+        } else if (untrustedDevice || fingerprintChanged || mlRisk || guessedPassword || networkRisk) {
             riskLevel = "SUSPICIOUS";
             recommendedAction = "REQUIRE_ADDITIONAL_AUTH";
         } else {
@@ -169,7 +190,7 @@ public class RuleDetectionService {
 
         return new RuleDetectionResponse(
                 features.attemptId(),
-                ruleVersion(features, fingerprintMismatches, mlStepUp, unexplainedFailures, mlConfirmsSingleMismatch),
+                ruleVersion(features, fingerprintMismatches, mlStepUp, unexplainedFailures, mlConfirmsSingleMismatch, network),
                 score,
                 riskLevel,
                 insufficientData,
@@ -182,9 +203,10 @@ public class RuleDetectionService {
 
     private static String ruleVersion(
             LoginFeaturesResponse features, Integer fingerprintMismatches, Boolean mlStepUp, Long unexplainedFailures,
-            Boolean mlConfirmsSingleMismatch
+            Boolean mlConfirmsSingleMismatch, NetworkSignalService.Assessment network
     ) {
         if (features.trustedDevice() == null) return "rules-v1";
+        if (network != null) return "rules-v7";
         if (mlConfirmsSingleMismatch != null) return "rules-v6";
         if (unexplainedFailures != null) return "rules-v5";
         if (mlStepUp != null) return "rules-v4";

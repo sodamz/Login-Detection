@@ -50,6 +50,10 @@ public interface LoginAttemptRepository
 
     List<LoginAttempt> findTop10ByEmailOrderByAttemptedAtDescIdDesc(String email);
 
+    // Logins that reached full access, newest first: where the account owner usually connects from.
+    List<LoginAttempt> findTop50ByEmailAndBehaviorConfirmedAtIsNotNullAndIdLessThanOrderByAttemptedAtDescIdDesc(
+            String email, Long id);
+
     Optional<LoginAttempt> findByIdAndEmail(Long id, String email);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

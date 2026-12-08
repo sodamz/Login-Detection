@@ -19,6 +19,7 @@ public class DetectionResultService {
     private final DetectionResultRepository detectionResultRepository;
     private final LoginEmailFailureHistory loginEmailFailureHistory;
     private final MlStepUpPolicy mlStepUpPolicy;
+    private final NetworkSignalService networkSignals;
 
     public DetectionResultService(
             LoginFeatureService loginFeatureService,
@@ -26,8 +27,10 @@ public class DetectionResultService {
             LoginMlScorer loginMlScorer,
             DetectionResultRepository detectionResultRepository,
             LoginEmailFailureHistory loginEmailFailureHistory,
-            MlStepUpPolicy mlStepUpPolicy
+            MlStepUpPolicy mlStepUpPolicy,
+            NetworkSignalService networkSignals
     ) {
+        this.networkSignals = networkSignals;
         this.loginFeatureService = loginFeatureService;
         this.ruleDetectionService = ruleDetectionService;
         this.loginMlScorer = loginMlScorer;
@@ -64,7 +67,8 @@ public class DetectionResultService {
                 loginMlScorer.assessBehavior(features, otherAccounts, otpFailures, enrollmentAge, lastMfaAge);
         RuleDetectionResponse result = ruleDetectionService.evaluate(
                 features, detection.deviceFingerprintMismatches(), mlStepUpPolicy.requiresStepUp(behaviorMl),
-                detection.unexplainedFailures(), mlStepUpPolicy.confirmsSingleMismatch(behaviorMl));
+                detection.unexplainedFailures(), mlStepUpPolicy.confirmsSingleMismatch(behaviorMl),
+                features.attemptId() == null ? null : networkSignals.assess(email, features.attemptId()));
         if ("ALLOW".equals(result.recommendedAction()) && mlStepUpPolicy.notifiesOwner(behaviorMl)) {
             result = result.withOwnerNotification();
         }

@@ -3,6 +3,7 @@ package com.example.login_detection;
 import com.example.login_detection.service.DeviceFingerprint;
 import com.example.login_detection.service.EmailService;
 import com.example.login_detection.service.EmailVerificationService;
+import com.example.login_detection.service.NetworkLocator;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.mockito.ArgumentCaptor;
@@ -38,6 +39,8 @@ abstract class AuthFlowSupport {
 
     protected final ObjectMapper json = new ObjectMapper();
     protected Cookie device;
+    // Demo location preset sent with every request (only honoured with login.network.simulation=true).
+    protected String simulatedLocation;
 
     @Autowired
     protected MockMvc mvc;
@@ -111,6 +114,7 @@ abstract class AuthFlowSupport {
     }
 
     protected MockHttpServletRequestBuilder browser(MockHttpServletRequestBuilder request, MockHttpSession session) {
+        if (simulatedLocation != null) request.header(NetworkLocator.SIMULATION_HEADER, simulatedLocation);
         return request.session(session).secure(true)
                 .header("User-Agent", USER_AGENT)
                 .header(DeviceFingerprint.TIME_ZONE_HEADER, "Asia/Seoul")

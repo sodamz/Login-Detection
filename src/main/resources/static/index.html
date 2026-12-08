@@ -33,6 +33,13 @@
               <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="비밀번호 입력" required>
               <button type="button" class="text-button password-toggle" data-password="login-password" aria-label="비밀번호 표시" aria-pressed="false">보기</button>
             </div>
+            <div class="demo-location" id="demo-location-field" hidden>
+              <label for="demo-location">시연용 접속 위치</label>
+              <select id="demo-location">
+                <option value="">실제 접속 위치 사용</option>
+              </select>
+              <p>시연 모드에서만 보여요. 다른 곳에서 로그인한 것처럼 보내서 위치 기반 탐지를 확인할 수 있어요.</p>
+            </div>
             <button type="submit" class="primary">로그인</button>
           </form>
         </section>
