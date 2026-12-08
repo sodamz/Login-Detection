@@ -66,8 +66,62 @@ public final class MlCmuKeystrokeEvaluation {
             System.out.printf(Locale.ROOT, "     %.3f: %5.1f%% / %5.1f%% / %5.1f%%%n", c, 100 * above(owner, c),
                     100 * above(newcomer, c), 100 * above(practiced, c));
         }
+        historySweep(subjects);
         System.out.println("Limits: one password, 51 lab typists, 8 sessions; real users type their own passwords on "
                 + "varied keyboards.");
+    }
+
+    /**
+     * 3. Short histories: the first k samples in time order (3 per session) as history, owner test = the first 3 reps of
+     * every later session, attackers as above. Each k gets its own cutoff for OWNER_FLAG_TARGET; split-half as above.
+     * Feeds the EARLY_TYPING option of MlRbaEvaluation's attack simulation.
+     */
+    static void historySweep(Map<String, List<Rep>> subjects) {
+        System.out.printf(Locale.ROOT, "%n3. Short histories, cutoff per history size (split-half: owner / just learned / "
+                + "practised flagged)%n");
+        var names = new ArrayList<>(subjects.keySet());
+        for (int k : new int[] {3, 4, 5, 6, 7, 8, 9, 10, 12}) {
+            var scores = new LinkedHashMap<String, Scores>();
+            for (String name : names) {
+                var reps = subjects.get(name);
+                var history = new ArrayList<double[]>();
+                for (int session = 0; session < 8 && history.size() < k; session++) {
+                    for (int r = 0; r < 3 && history.size() < k; r++) {
+                        double[] f = reps.get(SESSION * session + r).appFeatures();
+                        if (f != null) history.add(f);
+                    }
+                }
+                var s = new Scores(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+                for (int session = (k + 2) / 3; session < 8; session++) {
+                    for (int r = 0; r < 3; r++) {
+                        double[] f = reps.get(SESSION * session + r).appFeatures();
+                        if (f != null) s.owner().add(TypingRhythm.score(f, history));
+                    }
+                }
+                for (String other : names) {
+                    if (other.equals(name)) continue;
+                    for (int r = 0; r < 5; r++) {
+                        double[] fresh = subjects.get(other).get(r).appFeatures();
+                        double[] trained = subjects.get(other).get(200 + r).appFeatures();
+                        if (fresh != null) s.newcomer().add(TypingRhythm.score(fresh, history));
+                        if (trained != null) s.practiced().add(TypingRhythm.score(trained, history));
+                    }
+                }
+                scores.put(name, s);
+            }
+            double[] rates = new double[3];
+            for (int half = 0; half < 2; half++) {
+                var calibration = new ArrayList<Scores>();
+                var test = new ArrayList<Scores>();
+                for (int i = 0; i < names.size(); i++) (i % 2 == half ? calibration : test).add(scores.get(names.get(i)));
+                double c = cutoff(pool(calibration, Scores::owner));
+                rates[0] += above(pool(test, Scores::owner), c) / 2;
+                rates[1] += above(pool(test, Scores::newcomer), c) / 2;
+                rates[2] += above(pool(test, Scores::practiced), c) / 2;
+            }
+            System.out.printf(Locale.ROOT, "   k=%2d: %5.1f%% / %5.1f%% / %5.1f%%%n", k, 100 * rates[0], 100 * rates[1],
+                    100 * rates[2]);
+        }
     }
 
     /** The cutoff for TypingRhythmPolicy: OWNER_FLAG_TARGET of owners' logins on a later day score above it. */

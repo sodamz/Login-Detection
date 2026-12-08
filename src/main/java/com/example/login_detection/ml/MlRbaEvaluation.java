@@ -471,6 +471,7 @@ public final class MlRbaEvaluation {
                 ua = attacker == Attacker.TARGETED ? account.lastConfirmedUa : popularAgent();
                 var verdict = replay.judge(account, user, when, ip, country, ua, hourBucket, null);
                 var noCookie = replay.judge(account, user, when, ip, country, ua, hourBucket, false);
+                if (attacker == Attacker.TARGETED) compareOptions(account.confirmedCount, owner, verdict);
                 outcomes.get(attacker)[verdict.first().ordinal()]++;
                 stat[0]++;
                 if (verdict.first() != Outcome.ALLOW) stat[1]++;
@@ -524,9 +525,73 @@ public final class MlRbaEvaluation {
             }
             System.out.printf(Locale.ROOT, "  TARGETED on accounts where typing applies: %5.1f%% / %5.1f%%%n",
                     typedShare(Attacker.TARGETED, true), typedShare(Attacker.TARGETED, false));
+            printOptions();
         }
 
         private final Map<Attacker, long[]> typedOnly = new EnumMap<>(Attacker.class);
+
+        /**
+         * Options for accounts with fewer than MIN_HISTORY confirmed logins, compared on the same draws:
+         * CURRENT = typing from MIN_HISTORY logins; EARLY_TYPING = typing from 5 logins with a cutoff per history size
+         * that keeps owner flags at 5% (rates measured on CMU across days, split-half); NEW_IP = additionally step up
+         * any new IP while the account has fewer than MIN_HISTORY confirmed logins; BOTH = the two together.
+         */
+        enum Option { CURRENT, EARLY_TYPING, NEW_IP, BOTH }
+
+        // MlCmuKeystrokeEvaluation.historySweep, k = 5..9 samples of history: just learned / practised flagged
+        static final double[] EARLY_NEWCOMER = {.410, .417, .491, .586, .627};
+        static final double[] EARLY_PRACTISED = {.372, .361, .434, .509, .547};
+        static final int EARLY_TYPING_FROM = 5;
+        // per option: owners challenged; targeted attackers (just learned, practised) challenged; then by young/old
+        private final long[][] options = new long[Option.values().length][3];
+        private long optionOwners, optionAttacks, youngOwners, youngOwnersNewIp;
+
+        private static double typingRate(long history, Option option, boolean owner, boolean practised) {
+            boolean early = option == Option.EARLY_TYPING || option == Option.BOTH;
+            if (history >= TypingRhythmPolicy.MIN_HISTORY) {
+                return owner ? TYPING_OWNER : practised ? TYPING_PRACTICED : TYPING_NEWCOMER;
+            }
+            if (!early || history < EARLY_TYPING_FROM) return 0;
+            int i = (int) history - EARLY_TYPING_FROM;
+            return owner ? TYPING_OWNER : practised ? EARLY_PRACTISED[i] : EARLY_NEWCOMER[i];
+        }
+
+        private static boolean newIpRule(long history, Option option, Replay.Verdict verdict) {
+            return (option == Option.NEW_IP || option == Option.BOTH) && history < TypingRhythmPolicy.MIN_HISTORY
+                    && Boolean.TRUE.equals(verdict.features().newIp());
+        }
+
+        void compareOptions(long history, Replay.Verdict owner, Replay.Verdict targeted) {
+            double ownerDraw = random.nextDouble(), newcomerDraw = random.nextDouble(),
+                    practisedDraw = random.nextDouble();
+            optionOwners++;
+            optionAttacks++;
+            if (history < TypingRhythmPolicy.MIN_HISTORY) {
+                youngOwners++;
+                if (Boolean.TRUE.equals(owner.features().newIp())) youngOwnersNewIp++;
+            }
+            for (Option option : Option.values()) {
+                long[] c = options[option.ordinal()];
+                if (owner.first() != Outcome.ALLOW || newIpRule(history, option, owner)
+                        || ownerDraw < typingRate(history, option, true, false)) c[0]++;
+                boolean caught = targeted.first() != Outcome.ALLOW || newIpRule(history, option, targeted);
+                if (caught || newcomerDraw < typingRate(history, option, false, false)) c[1]++;
+                if (caught || practisedDraw < typingRate(history, option, false, true)) c[2]++;
+            }
+        }
+
+        void printOptions() {
+            System.out.printf(Locale.ROOT, "Options for accounts with fewer than %d confirmed logins (%.1f%% of these "
+                    + "moments; %.1f%% of their owners' logins come from a new IP), worst-case device assumption:%n",
+                    TypingRhythmPolicy.MIN_HISTORY, pct(youngOwners, optionOwners), pct(youngOwnersNewIp, youngOwners));
+            System.out.printf(Locale.ROOT, "  %-13s %16s %26s %22s%n", "option", "owners challenged",
+                    "targeted, just learned", "targeted, practised");
+            for (Option option : Option.values()) {
+                long[] c = options[option.ordinal()];
+                System.out.printf(Locale.ROOT, "  %-13s %15.1f%% %25.1f%% %21.1f%%%n", option, pct(c[0], optionOwners),
+                        pct(c[1], optionAttacks), pct(c[2], optionAttacks));
+            }
+        }
 
         private double typedShare(Attacker attacker, boolean newcomer) {
             long[] c = typedOnly.get(attacker);
