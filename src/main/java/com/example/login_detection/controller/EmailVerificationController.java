@@ -1,22 +1,16 @@
 package com.example.login_detection.controller;
 
 import com.example.login_detection.service.EmailVerificationService;
-import com.example.login_detection.service.LoginAttemptService;
-import com.example.login_detection.service.TrustedDeviceService;
+import com.example.login_detection.service.TotpService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -24,20 +18,17 @@ import java.util.Map;
 public class EmailVerificationController {
 
     private final EmailVerificationService verificationService;
-    private final TrustedDeviceService trustedDeviceService;
-    private final LoginAttemptService loginAttemptService;
-
-    private final HttpSessionSecurityContextRepository contextRepository =
-            new HttpSessionSecurityContextRepository();
+    private final PendingLogin pendingLogin;
+    private final TotpService totpService;
 
     public EmailVerificationController(
             EmailVerificationService verificationService,
-            TrustedDeviceService trustedDeviceService,
-            LoginAttemptService loginAttemptService
+            PendingLogin pendingLogin,
+            TotpService totpService
     ) {
         this.verificationService = verificationService;
-        this.trustedDeviceService = trustedDeviceService;
-        this.loginAttemptService = loginAttemptService;
+        this.pendingLogin = pendingLogin;
+        this.totpService = totpService;
     }
 
     @PostMapping("/send")
@@ -45,15 +36,12 @@ public class EmailVerificationController {
             Authentication authentication,
             HttpServletRequest request
     ) {
-        HttpSession session = requirePendingSession(
-                authentication,
-                request
-        );
+        HttpSession session = requireEmailStepUp(authentication, request);
 
         synchronized (session) {
             verificationService.send(
                     authentication.getName(),
-                    requireAttemptId(session),
+                    pendingLogin.requireAttemptId(session),
                     session.getId()
             );
         }
@@ -71,45 +59,17 @@ public class EmailVerificationController {
             HttpServletRequest request,
             HttpServletResponse response
     ) {
-        HttpSession session = requirePendingSession(
-                authentication,
-                request
-        );
+        HttpSession session = requireEmailStepUp(authentication, request);
 
         synchronized (session) {
-            Long attemptId = requireAttemptId(session);
+            Long attemptId = pendingLogin.requireAttemptId(session);
             verificationService.verify(
                     authentication.getName(),
                     attemptId,
                     session.getId(),
                     body.code()
             );
-
-            // 권한 상승 시 세션 ID 변경
-            request.changeSessionId();
-
-            var updated =
-                    UsernamePasswordAuthenticationToken.authenticated(
-                            authentication.getPrincipal(),
-                            null,
-                            List.of(
-                                    new SimpleGrantedAuthority("FULL_ACCESS")
-                            )
-                    );
-
-            var context =
-                    SecurityContextHolder.createEmptyContext();
-
-            context.setAuthentication(updated);
-            SecurityContextHolder.setContext(context);
-
-            contextRepository.saveContext(
-                    context,
-                    request,
-                    response
-            );
-            Long deviceId = trustedDeviceService.trust(authentication.getName(), request, response);
-            loginAttemptService.confirmSuccessfulLogin(authentication.getName(), attemptId, deviceId);
+            pendingLogin.complete(authentication, attemptId, request, response);
         }
 
         return Map.of(
@@ -118,40 +78,16 @@ public class EmailVerificationController {
         );
     }
 
-    private HttpSession requirePendingSession(
-            Authentication authentication,
-            HttpServletRequest request
-    ) {
-        boolean pending = authentication != null
-                && authentication.isAuthenticated()
-                && authentication.getAuthorities().stream()
-                .anyMatch(authority ->
-                        authority.getAuthority().equals("MFA_PENDING")
-                );
-
-        HttpSession session = request.getSession(false);
-
-        if (!pending || session == null) {
+    /** Accounts with an authenticator app must not fall back to email, or mailbox access would be enough. */
+    private HttpSession requireEmailStepUp(Authentication authentication, HttpServletRequest request) {
+        HttpSession session = pendingLogin.requirePendingSession(authentication, request);
+        if (totpService.isEnabled(PendingLogin.accountId(authentication))) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
-                    "추가 인증 대기 상태에서만 사용할 수 있습니다."
+                    "이 계정은 인증 앱 코드로 추가 인증해야 합니다."
             );
         }
-
         return session;
-    }
-
-    private Long requireAttemptId(HttpSession session) {
-        Object value = session.getAttribute(LoginAttemptService.SESSION_ATTEMPT_ID);
-
-        if (!(value instanceof Long attemptId)) {
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "로그인 기록이 없습니다. 다시 로그인하세요."
-            );
-        }
-
-        return attemptId;
     }
 
     @ExceptionHandler(ResponseStatusException.class)

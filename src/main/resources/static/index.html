@@ -54,10 +54,10 @@
         </section>
         <section id="mfa" class="screen" aria-labelledby="mfa-title" hidden>
           <h1 id="mfa-title" tabindex="-1">이메일 인증</h1>
-          <p class="subtitle">가입한 이메일로 인증번호를 받아 로그인을 완료하세요.</p>
+          <p class="subtitle" id="mfa-subtitle">가입한 이메일로 인증번호를 받아 로그인을 완료하세요.</p>
           <form id="mfa-form">
             <button type="button" class="secondary send-button" id="send-code">인증번호 받기</button>
-            <label for="mfa-code">인증번호</label>
+            <label for="mfa-code" id="mfa-code-label">인증번호</label>
             <input id="mfa-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="숫자 6자리" required disabled>
             <button type="submit" id="verify-code" class="primary" disabled>인증하고 로그인</button>
           </form>
@@ -100,6 +100,7 @@
           <div class="tabs" role="group" aria-label="변경할 계정 정보">
             <button type="button" data-account-change="password" aria-controls="password-change-panel" aria-pressed="true">비밀번호 변경</button>
             <button type="button" data-account-change="email" aria-controls="email-change-panel" aria-pressed="false">이메일 변경</button>
+            <button type="button" data-account-change="totp" aria-controls="totp-panel" aria-pressed="false">인증 앱</button>
           </div>
           <div id="password-change-panel">
             <button type="button" class="secondary send-button" id="send-password-change-code">현재 이메일로 인증번호 받기</button>
@@ -110,6 +111,10 @@
               <input id="new-account-password" name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="72" required>
               <label for="confirm-account-password">새 비밀번호 확인</label>
               <input id="confirm-account-password" name="confirmation" type="password" autocomplete="new-password" minlength="8" maxlength="72" required>
+              <div class="totp-field" hidden>
+                <label for="password-change-totp">인증 앱 코드 또는 복구 코드</label>
+                <input id="password-change-totp" name="totpCode" autocomplete="one-time-code" maxlength="20" placeholder="숫자 6자리">
+              </div>
               <button type="submit" class="primary">비밀번호 변경</button>
             </form>
           </div>
@@ -117,6 +122,10 @@
             <form id="email-change-request-form">
               <label for="new-account-email">새 이메일</label>
               <input id="new-account-email" name="newEmail" type="email" autocomplete="email" maxlength="100" placeholder="name@example.com" required>
+              <div class="totp-field" hidden>
+                <label for="email-change-totp">인증 앱 코드 또는 복구 코드</label>
+                <input id="email-change-totp" name="totpCode" autocomplete="one-time-code" maxlength="20" placeholder="숫자 6자리">
+              </div>
               <button type="submit" class="primary">현재 이메일로 인증번호 받기</button>
             </form>
             <form id="email-change-current-form" hidden>
@@ -130,6 +139,30 @@
               <button type="submit" class="primary">이메일 변경</button>
             </form>
             <button type="button" class="text-button alternate" id="restart-email-change" hidden>처음부터 다시 시작</button>
+          </div>
+          <div id="totp-panel" hidden>
+            <p class="totp-status" id="totp-status">인증 앱 상태를 확인하는 중이에요.</p>
+            <button type="button" class="secondary send-button" id="start-totp" hidden>인증 앱 등록 시작</button>
+            <form id="totp-enable-form" class="account-change-proof" hidden>
+              <p class="totp-help">인증 앱(Google Authenticator, Microsoft Authenticator 등)에 아래 키를 추가하세요. 휴대폰에서는 링크를 눌러 바로 추가할 수 있어요.</p>
+              <code class="totp-secret" id="totp-secret"></code>
+              <a class="text-button" id="totp-link" href="#">인증 앱에서 열기</a>
+              <label for="totp-email-code">현재 이메일 인증번호</label>
+              <input id="totp-email-code" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="숫자 6자리" required>
+              <label for="totp-app-code">인증 앱의 6자리 코드</label>
+              <input id="totp-app-code" name="appCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="숫자 6자리" required>
+              <button type="submit" class="primary">인증 앱 등록</button>
+            </form>
+            <div id="totp-recovery" class="account-change-proof" hidden>
+              <p class="totp-help">복구 코드예요. 지금 한 번만 보여줘요. 휴대폰을 잃어버리면 인증 앱 코드 대신 하나씩 쓸 수 있으니 안전한 곳에 적어 두세요.</p>
+              <ol class="recovery-list" id="totp-recovery-list"></ol>
+              <button type="button" class="primary" id="totp-recovery-done">보관했어요. 다시 로그인하기</button>
+            </div>
+            <form id="totp-disable-form" class="account-change-proof" hidden>
+              <label for="totp-disable-code">인증 앱 코드 또는 복구 코드</label>
+              <input id="totp-disable-code" name="code" autocomplete="one-time-code" maxlength="20" placeholder="숫자 6자리" required>
+              <button type="submit" class="secondary">인증 앱 등록 해제</button>
+            </form>
           </div>
           <button type="button" class="secondary account-back" id="close-account-settings">로그인 상태로 돌아가기</button>
         </section>

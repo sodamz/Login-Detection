@@ -94,7 +94,8 @@ public class SecurityConfig {
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/auth/email/send",
-                                "/api/auth/email/verify"
+                                "/api/auth/email/verify",
+                                "/api/auth/totp/verify"
                         ).hasAuthority("MFA_PENDING")
 
                         // 나머지 API는 정식 접근 권한 필요
@@ -165,12 +166,21 @@ public class SecurityConfig {
                                             contextRepository
                                     );
 
+                                    // Accounts with an authenticator app must use it instead of email.
+                                    boolean totp = authentication.getPrincipal() instanceof AccountPrincipal principal
+                                            && userRepository.findById(principal.accountId())
+                                                    .map(com.example.login_detection.entity.User::isTotpEnabled)
+                                                    .orElse(false);
                                     writeJson(
                                             response,
                                             202,
-                                            """
-                                            {"status":"MFA_REQUIRED","message":"이메일 추가 인증이 필요합니다."}
-                                            """
+                                            totp
+                                                    ? """
+                                                      {"status":"MFA_REQUIRED","method":"TOTP","message":"인증 앱 코드가 필요합니다."}
+                                                      """
+                                                    : """
+                                                      {"status":"MFA_REQUIRED","method":"EMAIL","message":"이메일 추가 인증이 필요합니다."}
+                                                      """
                                     );
                                 }
 

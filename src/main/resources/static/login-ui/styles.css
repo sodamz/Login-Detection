@@ -255,3 +255,24 @@ form > label:not(:first-child) { margin-top: 17px; }
   .hero { display: none; }
   .content { margin-block: 29px 45px; }
 }
+
+/* Authenticator app (TOTP) settings */
+.totp-status, .totp-help { color: var(--muted); line-height: 1.6; margin: 0 0 12px; }
+.totp-secret {
+  display: block;
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(127, 127, 127, 0.12);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.08em;
+  word-break: break-all;
+  margin-bottom: 8px;
+}
+.recovery-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 18px;
+  padding-left: 2.2em;
+  margin: 0 0 16px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
