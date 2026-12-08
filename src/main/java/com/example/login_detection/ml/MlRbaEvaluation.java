@@ -5,6 +5,7 @@ import com.example.login_detection.dto.LoginFeaturesResponse.AccountBehavior;
 import com.example.login_detection.dto.RuleDetectionResponse;
 import com.example.login_detection.service.NetworkSignalService;
 import com.example.login_detection.service.RuleDetectionService;
+import com.example.login_detection.service.TypingRhythmPolicy;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -383,11 +384,19 @@ public final class MlRbaEvaluation {
      * agent (drawn from recent logins, so by popularity); VPN = knows the victim's country and uses a known attack IP
      * there (any IP seen there when none), popular user agent; targeted = VPN plus the victim's latest confirmed user
      * agent. Attacker behaviour is an assumption, so these numbers evaluate only: nothing is trained on them.
+     *
+     * The data set has no keystrokes, so the typing-rhythm check is added with the rates measured on the CMU
+     * benchmark across days ({@link MlCmuKeystrokeEvaluation}, split-half): an owner is flagged 4.9% of the time, an
+     * attacker who just learned the password 78.2%, one who practised it 66.6%, each drawn independently of the other
+     * checks. As in TypingRhythmPolicy, it only applies to accounts with {@value TypingRhythmPolicy#MIN_HISTORY}
+     * confirmed logins (all-time here; the data set has no password changes).
      */
     static final class AttackSimulation {
         enum Attacker { NAIVE, VPN, TARGETED }
 
         private static final int POOL = 2_000, UA_RING = 100_000;
+        static final double TYPING_OWNER = MlStepUpCalibration.CMU_TYPING_RATES[0],
+                TYPING_NEWCOMER = MlStepUpCalibration.CMU_TYPING_RATES[1], TYPING_PRACTICED = .666;
         final java.util.SplittableRandom random = new java.util.SplittableRandom(2026120802L);
         private final Map<Integer, int[]> ips = new HashMap<>(), attackIps = new HashMap<>();
         private final Map<Integer, long[]> ipSeen = new HashMap<>(), attackSeen = new HashMap<>();
@@ -395,15 +404,17 @@ public final class MlRbaEvaluation {
         private final int[] uaRing = new int[UA_RING];
         private long uaCount;
         private final Map<Attacker, long[]> outcomes = new EnumMap<>(Attacker.class);
-        // per attacker: attacks, challenged, challenged without a device cookie, V10 flags, V8 flags, fallbacks
+        // per attacker: attacks, challenged, challenged without a device cookie, V10 flags, V8 flags, fallbacks,
+        // typing available, challenged with typing (newcomer), challenged with typing (practised)
         private final Map<Attacker, long[]> stats = new EnumMap<>(Attacker.class);
-        private final long[] owners = new long[3]; // victims' own logins at the same moments: n, challenged, V10 flags
+        // victims' own logins at the same moments: n, challenged, V10 flags, typing available, challenged with typing
+        private final long[] owners = new long[5];
 
         AttackSimulation(Results results) {
             results.attacks = this;
             for (Attacker a : Attacker.values()) {
                 outcomes.put(a, new long[Outcome.values().length]);
-                stats.put(a, new long[6]);
+                stats.put(a, new long[9]);
             }
         }
 
@@ -436,6 +447,9 @@ public final class MlRbaEvaluation {
             owners[0]++;
             if (owner.first() != Outcome.ALLOW) owners[1]++;
             if (Boolean.TRUE.equals(replay.policy.requiresStepUp(owner.ml()))) owners[2]++;
+            boolean typing = account.confirmedCount >= TypingRhythmPolicy.MIN_HISTORY;
+            if (typing) owners[3]++;
+            if (owner.first() != Outcome.ALLOW || typing && random.nextDouble() < TYPING_OWNER) owners[4]++;
             long from = account.lastAttemptMs;
             for (Attacker attacker : Attacker.values()) {
                 long when = from + (long) (random.nextDouble() * Math.max(1, at - from));
@@ -463,6 +477,16 @@ public final class MlRbaEvaluation {
                 if (noCookie.first() != Outcome.ALLOW) stat[2]++;
                 if (Boolean.TRUE.equals(replay.policy.requiresStepUp(verdict.ml()))) stat[3]++;
                 if (Replay.scored(verdict.v8()) >= Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_CUTOFF)) stat[4]++;
+                boolean challenged = verdict.first() != Outcome.ALLOW;
+                if (typing) stat[6]++;
+                if (challenged || typing && random.nextDouble() < TYPING_NEWCOMER) stat[7]++;
+                if (challenged || typing && random.nextDouble() < TYPING_PRACTICED) stat[8]++;
+                if (typing) {
+                    long[] c = typedOnly.computeIfAbsent(attacker, key -> new long[3]);
+                    c[0]++;
+                    if (challenged || random.nextDouble() < TYPING_NEWCOMER) c[1]++;
+                    if (challenged || random.nextDouble() < TYPING_PRACTICED) c[2]++;
+                }
             }
         }
 
@@ -489,6 +513,24 @@ public final class MlRbaEvaluation {
                     + "service. V10/V8 flag: score at the step-up cutoff, whatever the rules say. VPN/targeted without "
                     + "a known attack IP in the victim's country: %d/%d.)%n",
                     stats.get(Attacker.VPN)[5], stats.get(Attacker.TARGETED)[5]);
+            System.out.printf(Locale.ROOT, "With the typing-rhythm check (CMU rates; applies to %.1f%% of these "
+                    + "accounts), same device assumption as 'challenged':%n", pct(owners[3], owners[0]));
+            System.out.printf(Locale.ROOT, "  owners' own logins challenged: %.1f%% (was %.1f%%)%n",
+                    pct(owners[4], owners[0]), pct(owners[1], owners[0]));
+            for (Attacker a : Attacker.values()) {
+                long[] s = stats.get(a);
+                System.out.printf(Locale.ROOT, "  %-9s challenged: %5.1f%% without typing -> %5.1f%% (just learned the "
+                        + "password) / %5.1f%% (practised)%n", a, pct(s[1], s[0]), pct(s[7], s[0]), pct(s[8], s[0]));
+            }
+            System.out.printf(Locale.ROOT, "  TARGETED on accounts where typing applies: %5.1f%% / %5.1f%%%n",
+                    typedShare(Attacker.TARGETED, true), typedShare(Attacker.TARGETED, false));
+        }
+
+        private final Map<Attacker, long[]> typedOnly = new EnumMap<>(Attacker.class);
+
+        private double typedShare(Attacker attacker, boolean newcomer) {
+            long[] c = typedOnly.get(attacker);
+            return c == null ? Double.NaN : pct(newcomer ? c[1] : c[2], c[0]);
         }
     }
 
