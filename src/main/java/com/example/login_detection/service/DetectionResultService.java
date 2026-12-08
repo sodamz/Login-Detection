@@ -20,6 +20,7 @@ public class DetectionResultService {
     private final LoginEmailFailureHistory loginEmailFailureHistory;
     private final MlStepUpPolicy mlStepUpPolicy;
     private final NetworkSignalService networkSignals;
+    private final TypingRhythmPolicy typingRhythm;
 
     public DetectionResultService(
             LoginFeatureService loginFeatureService,
@@ -28,8 +29,10 @@ public class DetectionResultService {
             DetectionResultRepository detectionResultRepository,
             LoginEmailFailureHistory loginEmailFailureHistory,
             MlStepUpPolicy mlStepUpPolicy,
-            NetworkSignalService networkSignals
+            NetworkSignalService networkSignals,
+            TypingRhythmPolicy typingRhythm
     ) {
+        this.typingRhythm = typingRhythm;
         this.networkSignals = networkSignals;
         this.loginFeatureService = loginFeatureService;
         this.ruleDetectionService = ruleDetectionService;
@@ -68,7 +71,8 @@ public class DetectionResultService {
         RuleDetectionResponse result = ruleDetectionService.evaluate(
                 features, detection.deviceFingerprintMismatches(), mlStepUpPolicy.requiresStepUp(behaviorMl),
                 detection.unexplainedFailures(), mlStepUpPolicy.confirmsSingleMismatch(behaviorMl),
-                features.attemptId() == null ? null : networkSignals.assess(email, features.attemptId()));
+                features.attemptId() == null ? null : networkSignals.assess(email, features.attemptId()),
+                features.attemptId() == null ? null : typingRhythm.assess(email, features.attemptId()));
         if ("ALLOW".equals(result.recommendedAction()) && mlStepUpPolicy.notifiesOwner(behaviorMl)) {
             result = result.withOwnerNotification();
         }

@@ -98,6 +98,24 @@ public class RuleDetectionService {
             Boolean mlConfirmsSingleMismatch,
             NetworkSignalService.Assessment network
     ) {
+        return evaluate(features, fingerprintMismatches, mlStepUp, unexplainedFailures, mlConfirmsSingleMismatch,
+                network, null);
+    }
+
+    /**
+     * typing compares how the password was typed with the account's confirmed logins (null when not checked).
+     * An unusual rhythm, or no rhythm after a streak of typed logins, turns an otherwise allowed login into an
+     * email step-up. It never adds to the risk score.
+     */
+    public RuleDetectionResponse evaluate(
+            LoginFeaturesResponse features,
+            Integer fingerprintMismatches,
+            Boolean mlStepUp,
+            Long unexplainedFailures,
+            Boolean mlConfirmsSingleMismatch,
+            NetworkSignalService.Assessment network,
+            TypingRhythmPolicy.Assessment typing
+    ) {
         int score = 0;
         List<String> reasons = new ArrayList<>();
 
@@ -163,6 +181,10 @@ public class RuleDetectionService {
         if (network != null) {
             reasons.addAll(network.reasons());
         }
+        boolean typingRisk = typing != null && typing.stepUp();
+        if (typing != null) {
+            reasons.addAll(typing.reasons());
+        }
 
         String riskLevel;
         String recommendedAction;
@@ -176,7 +198,7 @@ public class RuleDetectionService {
         } else if (insufficientData) {
             riskLevel = "INSUFFICIENT_DATA";
             recommendedAction = "REQUIRE_ADDITIONAL_AUTH";
-        } else if (untrustedDevice || fingerprintChanged || mlRisk || guessedPassword || networkRisk) {
+        } else if (untrustedDevice || fingerprintChanged || mlRisk || guessedPassword || networkRisk || typingRisk) {
             riskLevel = "SUSPICIOUS";
             recommendedAction = "REQUIRE_ADDITIONAL_AUTH";
         } else {
@@ -190,7 +212,7 @@ public class RuleDetectionService {
 
         return new RuleDetectionResponse(
                 features.attemptId(),
-                ruleVersion(features, fingerprintMismatches, mlStepUp, unexplainedFailures, mlConfirmsSingleMismatch, network),
+                ruleVersion(features, fingerprintMismatches, mlStepUp, unexplainedFailures, mlConfirmsSingleMismatch, network, typing),
                 score,
                 riskLevel,
                 insufficientData,
@@ -203,9 +225,11 @@ public class RuleDetectionService {
 
     private static String ruleVersion(
             LoginFeaturesResponse features, Integer fingerprintMismatches, Boolean mlStepUp, Long unexplainedFailures,
-            Boolean mlConfirmsSingleMismatch, NetworkSignalService.Assessment network
+            Boolean mlConfirmsSingleMismatch, NetworkSignalService.Assessment network,
+            TypingRhythmPolicy.Assessment typing
     ) {
         if (features.trustedDevice() == null) return "rules-v1";
+        if (typing != null) return "rules-v8";
         if (network != null) return "rules-v7";
         if (mlConfirmsSingleMismatch != null) return "rules-v6";
         if (unexplainedFailures != null) return "rules-v5";

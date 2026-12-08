@@ -41,6 +41,8 @@ abstract class AuthFlowSupport {
     protected Cookie device;
     // Demo location preset sent with every request (only honoured with login.network.simulation=true).
     protected String simulatedLocation;
+    // Password key timings sent with the login form (see TypingRhythm); null sends none.
+    protected String typing;
 
     @Autowired
     protected MockMvc mvc;
@@ -68,6 +70,7 @@ abstract class AuthFlowSupport {
                 .param("email", address)
                 .param("password", PASSWORD);
         if (device != null) request.cookie(device);
+        if (typing != null) request.param("typing", typing);
         return body(mvc.perform(request).andReturn().getResponse());
     }
 

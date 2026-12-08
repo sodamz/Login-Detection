@@ -21,6 +21,8 @@ import java.util.Map;
 public class LoginAttemptService {
 
     public static final String SESSION_ATTEMPT_ID = "LOGIN_ATTEMPT_ID";
+    /** Login form field with the password's key timings (see TypingRhythm). */
+    public static final String TYPING_PARAMETER = "typing";
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     private static final Logger log =
@@ -86,6 +88,11 @@ public class LoginAttemptService {
             attempt.recordTypoNearMiss(typoNearMiss);
         }
         attempt.recordNetwork(networkLocator.locate(request));
+        if (success) {
+            String password = request.getParameter("password");
+            attempt.recordTypingRhythm(password == null ? null
+                    : TypingRhythm.features(request.getParameter(TYPING_PARAMETER), password.length()));
+        }
 
         LoginAttempt saved;
 
