@@ -48,7 +48,7 @@ let mfaMethod = "EMAIL";
 let totpEnabled = false;
 // Every login ends with a passkey (Windows Hello). Learned from the login and status responses.
 let passkeyRequired = false;
-const NUDGE_DISMISSED_KEY = "totpNudgeDismissed";
+const NUDGE_DISMISSED_KEY = "passkeyNudgeDismissed";
 // Token from the "this wasn't me" link of a new-login notification; read once, then removed from the URL.
 const reportToken = new URLSearchParams(location.search).get("report");
 if (reportToken) history.replaceState(null, "", location.pathname);
@@ -68,6 +68,9 @@ function showScreen(id, { email = "", focus = true, method = "EMAIL", passkeySet
   }
   if (currentScreen === "done" && id !== "done") clearMemberStatus();
   if (id === "passkey") {
+    byId("passkey-subtitle").textContent = passkeyRequired
+      ? "비밀번호가 맞았어요. 마지막으로 이 노트북의 Windows Hello PIN으로 본인임을 확인해 주세요."
+      : "평소와 다른 점이 있어 본인 확인이 필요해요. 이 노트북의 Windows Hello PIN으로 확인해 주세요.";
     byId("passkey-recovery-form").reset();
     byId("passkey-recovery").open = false;
   }
@@ -93,6 +96,7 @@ function showScreen(id, { email = "", focus = true, method = "EMAIL", passkeySet
     codeInput.disabled = false;
     verifyCode.disabled = false;
   }
+  if (id === "account-settings") byId("totp-tab").hidden = passkeyRequired;
   if (id === "done") {
     memberEmail = email || memberEmail;
     byId("account-email").textContent = memberEmail;
@@ -157,8 +161,10 @@ async function refreshTotpNudge() {
   if (passkeyRequired) return;
   if (localStorage.getItem(NUDGE_DISMISSED_KEY) === "1") return;
   try {
-    const status = await api("/account/totp");
-    if (currentScreen === "done") nudge.hidden = Boolean(status?.enabled);
+    const response = await fetch("/api/account/passkeys", { cache: "no-store", credentials: "same-origin" });
+    if (!response.ok) return;
+    const status = await response.json();
+    if (currentScreen === "done") nudge.hidden = status.passkeys.length > 0;
   } catch {
     // The nudge is optional; the history request reports session problems.
   }
@@ -222,6 +228,9 @@ function resetEmailChange() {
 function resetAccountSettings() {
   byId("settings-passkey-codes").hidden = true;
   byId("settings-passkey-codes-list").replaceChildren();
+  byId("add-passkey-form").reset();
+  byId("add-passkey-form").hidden = true;
+  byId("add-passkey").textContent = "이 기기에 패스키 추가";
   resetPasswordChange();
   resetEmailChange();
   resetTotp();
@@ -425,9 +434,9 @@ async function requirePlatformAuthenticator() {
   }
 }
 
-async function createPasskey() {
+async function createPasskey(code) {
   await requirePlatformAuthenticator();
-  const options = await post("/passkey/register/options");
+  const options = await post("/passkey/register/options", code === undefined ? undefined : { code });
   options.challenge = fromBase64Url(options.challenge);
   options.user.id = fromBase64Url(options.user.id);
   options.excludeCredentials = (options.excludeCredentials || [])
@@ -519,7 +528,10 @@ async function loadPasskeys() {
     });
     byId("passkey-list").replaceChildren(...items);
     byId("passkey-status").textContent =
-      `등록한 패스키 ${items.length}개 · 남은 복구 코드 ${status.recoveryCodesLeft}개. 로그인할 때마다 패스키가 필요해요.`;
+      items.length
+        ? `등록한 패스키 ${items.length}개 · 남은 복구 코드 ${status.recoveryCodesLeft}개. `
+          + (passkeyRequired ? "로그인할 때마다 패스키가 필요해요." : "평소와 다른 로그인은 이메일 대신 패스키로 확인해요.")
+        : "등록한 패스키가 없어요. 등록하면 평소와 다른 로그인을 이메일 대신 이 노트북의 Windows Hello PIN으로 확인해요.";
   } catch {
     byId("passkey-status").textContent = "패스키 목록을 불러오지 못했어요. 계정 보안 화면을 다시 열어 주세요.";
   }
@@ -593,7 +605,24 @@ byId("passkey-codes-done").addEventListener("click", () => showScreen("done", { 
 
 byId("add-passkey").addEventListener("click", () => {
   run(async () => {
-    const result = await createPasskey();
+    await requirePlatformAuthenticator();
+    await postAccount("/passkeys/send-code");
+    byId("add-passkey").textContent = "인증번호 다시 받기";
+    byId("add-passkey-form").hidden = false;
+    byId("add-passkey-code").value = "";
+    byId("add-passkey-code").focus();
+    showNotice("현재 이메일로 인증번호를 보냈어요. 입력한 뒤 Windows Hello로 등록해 주세요.");
+  }, "인증번호를 보내지 못했어요. 잠시 후 다시 시도해 주세요.");
+});
+
+byId("add-passkey-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const code = byId("add-passkey-code").value.trim();
+  run(async () => {
+    const result = await createPasskey(code);
+    byId("add-passkey-form").reset();
+    byId("add-passkey-form").hidden = true;
+    byId("add-passkey").textContent = "이 기기에 패스키 추가";
     if (result?.status !== "AUTHENTICATED") throw new Error("Unexpected registration response");
     if (result.recoveryCodes?.length) {
       showCodes("settings-passkey-codes-list", result.recoveryCodes);
@@ -627,14 +656,14 @@ historyRefresh.addEventListener("click", () => {
 
 byId("open-account-settings").addEventListener("click", () => {
   showScreen("account-settings");
-  byId("totp-tab").hidden = passkeyRequired;
-  if (passkeyRequired) loadPasskeys();
+  loadPasskeys();
   loadTotpStatus();
 });
 
 byId("totp-nudge-start").addEventListener("click", () => {
   showScreen("account-settings");
-  showAccountChange("totp");
+  showAccountChange("passkeys");
+  loadPasskeys();
   loadTotpStatus();
 });
 
@@ -843,12 +872,14 @@ byId("login-form").addEventListener("submit", (event) => {
     const result = await post("/login", fields, true);
     byId("login-password").value = "";
     if (result?.status === "MFA_REQUIRED") {
-      passkeyRequired = result.method === "PASSKEY" || Boolean(result.passkeySetupRequired);
+      passkeyRequired = Boolean(result.passkeyRequired);
       if (result.method === "PASSKEY") showScreen("passkey", { email: fields.email });
       else showScreen("mfa", { email: fields.email, method: result.method, passkeySetup: result.passkeySetupRequired });
     }
-    else if (result?.status === "AUTHENTICATED") showScreen("done", { email: fields.email });
-    else throw new Error("Unexpected login response");
+    else if (result?.status === "AUTHENTICATED") {
+      passkeyRequired = false; // a login that needs no second step only happens when passkeys are optional
+      showScreen("done", { email: fields.email });
+    } else throw new Error("Unexpected login response");
   }, "로그인 요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.", {
     401: "이메일 또는 비밀번호가 올바르지 않아요.",
   });

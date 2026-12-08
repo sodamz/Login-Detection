@@ -44,7 +44,7 @@ public class TotpLoginController {
     ) {
         HttpSession session = pendingLogin.requirePendingSession(authentication, request);
         Long accountId = PendingLogin.accountId(authentication);
-        if (passkeyService.isRequired() && passkeyService.hasPasskey(accountId)) {
+        if (passkeyService.hasPasskey(accountId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "이 계정은 패스키로 확인해야 합니다.");
         }
         if (!totpService.isEnabled(accountId)) {

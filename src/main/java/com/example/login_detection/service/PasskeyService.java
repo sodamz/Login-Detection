@@ -50,7 +50,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Passkeys (WebAuthn) as the second step of every login. Only platform authenticators with user verification are
+ * Passkeys (WebAuthn) as the strongest second step. By default a login needs one only when the risk checks ask for a
+ * second step; with {@code login.passkey.required} every login does. Only platform authenticators with user verification are
  * accepted, so on a Windows laptop the browser asks for the Windows Hello PIN (or face or fingerprint where present).
  * The private key never leaves the device, so a stolen password, a phished page on another origin or access to the
  * owner's mailbox is not enough to sign in.
@@ -86,7 +87,7 @@ public class PasskeyService {
             @Value("${login.webauthn.rp-id:localhost}") String rpId,
             @Value("${login.webauthn.rp-name:Login Detection}") String rpName,
             @Value("${login.webauthn.origins:http://localhost:8080}") String origins,
-            @Value("${login.passkey.required:true}") boolean required
+            @Value("${login.passkey.required:false}") boolean required
     ) {
         this.required = required;
         Set<String> allowedOrigins = new LinkedHashSet<>();
@@ -120,7 +121,10 @@ public class PasskeyService {
     public record Status(List<PasskeyView> passkeys, long recoveryCodesLeft) {
     }
 
-    /** Whether every login must end with a passkey. Switched off only by older tests of the risk-based step-up. */
+    /**
+     * Whether every login must end with a passkey. Off by default: the risk checks (rules and ML) decide when a login
+     * needs a second step, and accounts with a passkey then use it instead of an emailed code.
+     */
     public boolean isRequired() {
         return required;
     }

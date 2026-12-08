@@ -194,8 +194,8 @@ public class SecurityConfig {
                                             contextRepository
                                     );
 
-                                    // Every login ends with the account's passkey. Accounts without one first prove
-                                    // themselves with the authenticator app or an emailed code, then register one.
+                                    // Accounts with a passkey confirm with it; others use the authenticator app or an
+                                    // emailed code. When passkeys are required, those then register one.
                                     String method = secondStep(accountId, passkeyService, userRepository);
                                     String message = switch (method) {
                                         case "PASSKEY" -> "패스키(Windows Hello) 확인이 필요합니다.";
@@ -208,6 +208,7 @@ public class SecurityConfig {
                                             "{\"status\":\"MFA_REQUIRED\",\"method\":\"" + method
                                                     + "\",\"passkeySetupRequired\":"
                                                     + (passkeyService.isRequired() && !method.equals("PASSKEY"))
+                                                    + ",\"passkeyRequired\":" + passkeyService.isRequired()
                                                     + ",\"message\":\"" + message + "\"}"
                                     );
                                 }
@@ -318,7 +319,7 @@ public class SecurityConfig {
         if (accountId == null) {
             return "EMAIL";
         }
-        if (passkeyService.isRequired() && passkeyService.hasPasskey(accountId)) {
+        if (passkeyService.hasPasskey(accountId)) {
             return "PASSKEY";
         }
         boolean totp = userRepository.findById(accountId)

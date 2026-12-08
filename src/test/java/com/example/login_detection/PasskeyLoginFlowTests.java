@@ -36,38 +36,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
- * Passkey on every login: the password alone never gives access. An account without a passkey proves itself once by
- * email and must register one before it gets in; after that only the passkey (or a recovery code that leads to a
- * new passkey) completes a login, and the email step is refused.
+ * Passkey on every login (login.passkey.required=true): the password alone never gives access. An account without a
+ * passkey proves itself once by email and must register one before it gets in; after that only the passkey (or a
+ * recovery code that leads to a new passkey) completes a login, and the email step is refused.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @TestPropertySource(properties = "login.passkey.required=true")
-class PasskeyLoginFlowTests {
-    private static final String PASSWORD = "Correct-horse-battery";
-    private static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-            + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-
-    private final ObjectMapper json = new ObjectMapper();
-    private Cookie device;
-
-    @Autowired
-    private MockMvc mvc;
-
-    @Autowired
-    private EmailVerificationService verification;
-
-    @Autowired
-    private PasskeyService passkeys;
-
-    @MockitoBean
-    private EmailService email;
-
-    @BeforeEach
-    void forgetRateLimits() {
-        ((Map<?, ?>) ReflectionTestUtils.getField(verification, "states")).clear();
-        ((Map<?, ?>) ReflectionTestUtils.getField(passkeys, "failures")).clear();
-    }
+class PasskeyLoginFlowTests extends PasskeyFlowSupport {
 
     @Test
     void everyLoginEndsWithThePasskey() throws Exception {
@@ -179,98 +155,5 @@ class PasskeyLoginFlowTests {
         assertEquals("PASSKEY", login(session, victim).path("method").asString());
         assertEquals(400, verifyWith(session, attackerKey));
         assertEquals(403, me(session));
-    }
-
-    private void enroll(String address, SoftAuthenticator key) throws Exception {
-        forgetRateLimits();
-        var session = new MockHttpSession();
-        login(session, address);
-        assertEquals(200, verifyEmail(session, address).getStatus());
-        assertEquals(200, register(session, key).getStatus());
-    }
-
-    /** Registration options from some other site: the stranger's key exists but was never registered here. */
-    private static String unrelatedRegistration() {
-        return "{\"challenge\":\"AAAA\",\"rp\":{\"id\":\"localhost\"},\"user\":{\"id\":\"AAAA\"}}";
-    }
-
-    private int verifyWith(MockHttpSession session, SoftAuthenticator key) throws Exception {
-        var options = send(session, "/api/auth/passkey/options", null);
-        assertEquals(200, options.getStatus(), options.getContentAsString());
-        return send(session, "/api/auth/passkey/verify", key.authenticate(options.getContentAsString())).getStatus();
-    }
-
-    private MockHttpServletResponse register(MockHttpSession session, SoftAuthenticator key) throws Exception {
-        var options = send(session, "/api/auth/passkey/register/options", null);
-        assertEquals(200, options.getStatus(), options.getContentAsString());
-        JsonNode creation = body(options);
-        assertEquals("platform", creation.path("authenticatorSelection").path("authenticatorAttachment").asString());
-        assertEquals("required", creation.path("authenticatorSelection").path("userVerification").asString());
-        return send(session, "/api/auth/passkey/register", key.register(options.getContentAsString(), "테스트 노트북"));
-    }
-
-    private void signup(String address) throws Exception {
-        var response = send(new MockHttpSession(), "/api/auth/signup",
-                json.writeValueAsString(Map.of("email", address, "username", "Passkey", "password", PASSWORD)));
-        assertEquals(2, response.getStatus() / 100, response.getContentAsString());
-    }
-
-    private JsonNode login(MockHttpSession session, String address) throws Exception {
-        var request = withCsrf(post("/api/auth/login"), session)
-                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .param("email", address)
-                .param("password", PASSWORD);
-        if (device != null) request.cookie(device);
-        return body(mvc.perform(request).andReturn().getResponse());
-    }
-
-    private MockHttpServletResponse verifyEmail(MockHttpSession session, String address) throws Exception {
-        var sent = send(session, "/api/auth/email/send", null);
-        assertEquals(200, sent.getStatus(), sent.getContentAsString());
-        var code = ArgumentCaptor.forClass(String.class);
-        verify(email, atLeastOnce()).sendVerificationCode(eq(address), code.capture());
-        return send(session, "/api/auth/email/verify", json.writeValueAsString(Map.of("code", code.getValue())));
-    }
-
-    private int me(MockHttpSession session) throws Exception {
-        return mvc.perform(browser(get("/api/auth/me"), session)).andReturn().getResponse().getStatus();
-    }
-
-    private JsonNode status(MockHttpSession session) throws Exception {
-        return body(mvc.perform(browser(get("/api/auth/status"), session)).andReturn().getResponse());
-    }
-
-    private MockHttpServletResponse send(MockHttpSession session, String path, String content) throws Exception {
-        var request = withCsrf(post(path), session);
-        if (content != null) {
-            request.contentType(MediaType.APPLICATION_JSON).content(content);
-        }
-        if (device != null) request.cookie(device);
-        return mvc.perform(request).andReturn().getResponse();
-    }
-
-    private JsonNode body(MockHttpServletResponse response) throws Exception {
-        return json.readTree(response.getContentAsString());
-    }
-
-    private static List<String> strings(JsonNode array) {
-        var values = new ArrayList<String>();
-        array.forEach(value -> values.add(value.asString()));
-        return values;
-    }
-
-    private MockHttpServletRequestBuilder withCsrf(MockHttpServletRequestBuilder request, MockHttpSession session)
-            throws Exception {
-        var csrf = json.readTree(mvc.perform(browser(get("/api/auth/csrf"), session)).andReturn()
-                .getResponse().getContentAsString());
-        return browser(request, session).header(csrf.path("headerName").asString(), csrf.path("token").asString());
-    }
-
-    private MockHttpServletRequestBuilder browser(MockHttpServletRequestBuilder request, MockHttpSession session) {
-        return request.session(session).secure(true)
-                .header("User-Agent", USER_AGENT)
-                .header(DeviceFingerprint.TIME_ZONE_HEADER, "Asia/Seoul")
-                .header(DeviceFingerprint.SCREEN_HEADER, "1920x1080")
-                .header(DeviceFingerprint.LANGUAGE_HEADER, "ko-KR");
     }
 }

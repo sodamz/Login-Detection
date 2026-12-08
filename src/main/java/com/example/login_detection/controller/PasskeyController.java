@@ -1,5 +1,7 @@
 package com.example.login_detection.controller;
 
+import com.example.login_detection.config.AccountPrincipal;
+import com.example.login_detection.service.AccountVerificationService;
 import com.example.login_detection.service.EmailVerificationService;
 import com.example.login_detection.service.PasskeyService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -21,20 +23,23 @@ import java.util.Map;
 
 /**
  * Passkey endpoints. The login step (options, verify, recovery) needs a pending login; registration needs a login
- * that must set up its first passkey, or full access to add another; management needs full access.
+ * in its passkey setup step, or full access plus an emailed code; management needs full access.
  */
 @RestController
 public class PasskeyController {
     private final PasskeyService passkeys;
     private final EmailVerificationService loginVerification;
     private final PendingLogin pendingLogin;
+    private final AccountVerificationService accountCodes;
 
     public PasskeyController(
-            PasskeyService passkeys, EmailVerificationService loginVerification, PendingLogin pendingLogin
+            PasskeyService passkeys, EmailVerificationService loginVerification, PendingLogin pendingLogin,
+            AccountVerificationService accountCodes
     ) {
         this.passkeys = passkeys;
         this.loginVerification = loginVerification;
         this.pendingLogin = pendingLogin;
+        this.accountCodes = accountCodes;
     }
 
     @PostMapping(value = "/api/auth/passkey/options", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -82,10 +87,29 @@ public class PasskeyController {
         );
     }
 
+    /** Adding a passkey from account settings first needs a code sent to the current email address. */
+    @PostMapping("/api/account/passkeys/send-code")
+    public Map<String, String> sendSetupCode(Authentication authentication, HttpServletRequest request) {
+        HttpSession session = requireFullAccessSession(authentication, request);
+        accountCodes.sendPasskeySetupCode(principal(authentication), session.getId());
+        return Map.of("status", "CODE_SENT", "message", "현재 이메일로 인증번호를 보냈습니다.");
+    }
+
+    /**
+     * Challenge for a new passkey. During a login's setup step the earlier checks are enough; from account settings
+     * the emailed code is required, so a session that got in with the password alone cannot add its own passkey and
+     * lock the owner out.
+     */
     @PostMapping(value = "/api/auth/passkey/register/options", produces = MediaType.APPLICATION_JSON_VALUE)
-    public String registrationOptions(Authentication authentication, HttpServletRequest request) {
+    public String registrationOptions(
+            @RequestBody(required = false) CodeRequest body, Authentication authentication, HttpServletRequest request
+    ) {
         HttpSession session = requireRegistrationSession(authentication, request);
         synchronized (session) {
+            if (!PendingLogin.has(authentication, "PASSKEY_SETUP")) {
+                accountCodes.consumePasskeySetupCode(
+                        principal(authentication), session.getId(), body == null || body.code() == null ? "" : body.code());
+            }
             return passkeys.registrationOptions(authentication, session);
         }
     }
@@ -136,17 +160,32 @@ public class PasskeyController {
 
     private Long requirePasskeyLogin(Authentication authentication) {
         Long accountId = PendingLogin.accountId(authentication);
-        if (!passkeys.isRequired() || !passkeys.hasPasskey(accountId)) {
+        if (!passkeys.hasPasskey(accountId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "등록된 패스키가 없습니다. 이메일 인증을 진행하세요.");
         }
         return accountId;
     }
 
     private HttpSession requireRegistrationSession(Authentication authentication, HttpServletRequest request) {
-        if (PendingLogin.has(authentication, "FULL_ACCESS") && request.getSession(false) != null) {
-            return request.getSession(false);
+        if (PendingLogin.has(authentication, "FULL_ACCESS")) {
+            return requireFullAccessSession(authentication, request);
         }
         return pendingLogin.requireSetupSession(authentication, request);
+    }
+
+    private static HttpSession requireFullAccessSession(Authentication authentication, HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        if (!PendingLogin.has(authentication, "FULL_ACCESS") || session == null) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "다시 로그인하세요.");
+        }
+        return session;
+    }
+
+    private static AccountPrincipal principal(Authentication authentication) {
+        if (authentication.getPrincipal() instanceof AccountPrincipal principal) {
+            return principal;
+        }
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "다시 로그인하세요.");
     }
 
     @ExceptionHandler(ResponseStatusException.class)
