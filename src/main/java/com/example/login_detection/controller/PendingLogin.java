@@ -17,7 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
-/** Shared by the passkey, email-code and authenticator-app steps: checks the pending login and completes it. */
+/** Shared by the passkey and email-code steps: checks the pending login and completes it. */
 @Component
 class PendingLogin {
     private final TrustedDeviceService trustedDeviceService;
@@ -91,7 +91,7 @@ class PendingLogin {
     }
 
     /**
-     * Moves a pending login whose email code, app code or recovery code succeeded to the passkey registration step.
+     * Moves a pending login whose email code or recovery code succeeded to the passkey registration step.
      * The browser is not trusted and the login is not confirmed until the passkey is registered.
      */
     void requirePasskeySetup(Authentication authentication, HttpServletRequest request, HttpServletResponse response) {

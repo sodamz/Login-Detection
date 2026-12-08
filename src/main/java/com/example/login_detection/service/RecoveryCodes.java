@@ -9,7 +9,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 
-/** One-time backup codes, shared by the authenticator app and passkeys. Only hashes are stored. */
+/** One-time backup codes for a lost passkey. Only hashes are stored. */
 final class RecoveryCodes {
     static final int COUNT = 8;
     private static final String ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";

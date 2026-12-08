@@ -3,7 +3,6 @@ package com.example.login_detection.controller;
 import org.springframework.security.core.Authentication;
 import com.example.login_detection.config.AccountPrincipal;
 import com.example.login_detection.config.SecurityConfig;
-import com.example.login_detection.repository.UserRepository;
 import com.example.login_detection.service.PasskeyService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -16,11 +15,9 @@ import java.util.Map;
 public class AuthStatusController {
 
     private final PasskeyService passkeyService;
-    private final UserRepository userRepository;
 
-    public AuthStatusController(PasskeyService passkeyService, UserRepository userRepository) {
+    public AuthStatusController(PasskeyService passkeyService) {
         this.passkeyService = passkeyService;
-        this.userRepository = userRepository;
     }
 
     @GetMapping("/status")
@@ -31,7 +28,7 @@ public class AuthStatusController {
                 ? principal.accountId() : null;
 
         // A pending login resumes with the same step the login response named.
-        String method = SecurityConfig.secondStep(accountId, passkeyService, userRepository);
+        String method = SecurityConfig.secondStep(accountId, passkeyService);
 
         return Map.of(
                 "email", authentication.getName(),

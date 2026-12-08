@@ -103,7 +103,6 @@ public class SecurityConfig {
                                 HttpMethod.POST,
                                 "/api/auth/email/send",
                                 "/api/auth/email/verify",
-                                "/api/auth/totp/verify",
                                 "/api/auth/passkey/options",
                                 "/api/auth/passkey/verify",
                                 "/api/auth/passkey/recovery"
@@ -194,12 +193,11 @@ public class SecurityConfig {
                                             contextRepository
                                     );
 
-                                    // Accounts with a passkey confirm with it; others use the authenticator app or an
-                                    // emailed code. When passkeys are required, those then register one.
-                                    String method = secondStep(accountId, passkeyService, userRepository);
+                                    // Accounts with a passkey confirm with it; others use an emailed code. When
+                                    // passkeys are required, those then register one.
+                                    String method = secondStep(accountId, passkeyService);
                                     String message = switch (method) {
                                         case "PASSKEY" -> "패스키(Windows Hello) 확인이 필요합니다.";
-                                        case "TOTP" -> "인증 앱 코드가 필요합니다.";
                                         default -> "이메일 추가 인증이 필요합니다.";
                                     };
                                     writeJson(
@@ -314,18 +312,15 @@ public class SecurityConfig {
         return http.build();
     }
 
-    /** The login step a pending session must pass: PASSKEY, TOTP or EMAIL. Also used by the status endpoint. */
-    public static String secondStep(Long accountId, PasskeyService passkeyService, UserRepository userRepository) {
+    /** The login step a pending session must pass: PASSKEY or EMAIL. Also used by the status endpoint. */
+    public static String secondStep(Long accountId, PasskeyService passkeyService) {
         if (accountId == null) {
             return "EMAIL";
         }
         if (passkeyService.hasPasskey(accountId)) {
             return "PASSKEY";
         }
-        boolean totp = userRepository.findById(accountId)
-                .map(com.example.login_detection.entity.User::isTotpEnabled)
-                .orElse(false);
-        return totp ? "TOTP" : "EMAIL";
+        return "EMAIL";
     }
 
     private static void saveAuthentication(

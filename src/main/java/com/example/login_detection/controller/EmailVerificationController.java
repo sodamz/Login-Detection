@@ -2,7 +2,6 @@ package com.example.login_detection.controller;
 
 import com.example.login_detection.service.EmailVerificationService;
 import com.example.login_detection.service.PasskeyService;
-import com.example.login_detection.service.TotpService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -20,18 +19,15 @@ public class EmailVerificationController {
 
     private final EmailVerificationService verificationService;
     private final PendingLogin pendingLogin;
-    private final TotpService totpService;
     private final PasskeyService passkeyService;
 
     public EmailVerificationController(
             EmailVerificationService verificationService,
             PendingLogin pendingLogin,
-            TotpService totpService,
             PasskeyService passkeyService
     ) {
         this.verificationService = verificationService;
         this.pendingLogin = pendingLogin;
-        this.totpService = totpService;
         this.passkeyService = passkeyService;
     }
 
@@ -93,18 +89,12 @@ public class EmailVerificationController {
         );
     }
 
-    /** Accounts with a passkey or an authenticator app must not fall back to email, or mailbox access would be enough. */
+    /** Accounts with a passkey must not fall back to email, or mailbox access would be enough. */
     private HttpSession requireEmailStepUp(Authentication authentication, HttpServletRequest request) {
         HttpSession session = pendingLogin.requirePendingSession(authentication, request);
         Long accountId = PendingLogin.accountId(authentication);
         if (passkeyService.hasPasskey(accountId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "이 계정은 패스키로 확인해야 합니다.");
-        }
-        if (totpService.isEnabled(accountId)) {
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "이 계정은 인증 앱 코드로 추가 인증해야 합니다."
-            );
         }
         return session;
     }
