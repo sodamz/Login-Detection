@@ -96,12 +96,12 @@ public final class MlTypingRhythmEvaluation {
             List<double[]> history = new ArrayList<>();
             for (int i = 0; i < size; i++) history.add(features(owner.type(password, random, 1), password));
             for (int i = 0; i < GENUINE_TESTS; i++) {
-                genuine.add(TypingRhythm.distance(features(owner.type(password, random, 1), password), history));
+                genuine.add(TypingRhythm.score(features(owner.type(password, random, 1), password), history));
             }
             for (int i = 0; i < IMPOSTOR_TESTS; i++) {
                 var attacker = Typist.random(random, password.length());
                 double unfamiliarity = minUnfamiliarity + (maxUnfamiliarity - minUnfamiliarity) * random.nextDouble();
-                impostor.add(TypingRhythm.distance(
+                impostor.add(TypingRhythm.score(
                         features(attacker.type(password, random, unfamiliarity), password), history));
             }
         }
@@ -113,7 +113,10 @@ public final class MlTypingRhythmEvaluation {
         return TypingRhythm.features(raw, password.length());
     }
 
-    /** The distance above which at most FALSE_REJECT_TARGET of the owner's own logins fall. */
+    /**
+     * The score above which FALSE_REJECT_TARGET of simulated owners' logins fall. Informational only since the
+     * deployed cutoff is calibrated on real typists (MlCmuKeystrokeEvaluation).
+     */
     public static double calibrate() {
         double[] genuine = simulate(CALIBRATION_SEED, 0, 1, 1).genuine();
         return genuine[(int) Math.ceil((1 - FALSE_REJECT_TARGET) * genuine.length) - 1];
@@ -143,10 +146,10 @@ public final class MlTypingRhythmEvaluation {
     }
 
     public static void main(String[] args) {
-        double cutoff = calibrate();
-        System.out.println("SYNTHETIC ONLY: password typing rhythm (scaled Manhattan), simulated typists.");
-        System.out.printf(Locale.ROOT, "cutoff = %.17g (owner's logins above it: target %.0f%%, history 10-20)%n",
-                cutoff, 100 * FALSE_REJECT_TARGET);
+        double cutoff = com.example.login_detection.service.TypingRhythmPolicy.CUTOFF;
+        System.out.println("SYNTHETIC ONLY: password typing rhythm (TypingRhythm.score), simulated typists.");
+        System.out.printf(Locale.ROOT, "deployed cutoff %.3f (from real typists); a synthetic calibration for %.0f%% "
+                + "owner flags would be %.3f%n", cutoff, 100 * FALSE_REJECT_TARGET, calibrate());
         System.out.printf(Locale.ROOT, "%-34s %8s %12s %14s%n", "held-out scenario", "EER", "owner flagged",
                 "impostor flagged");
         for (int history : new int[] {5, 10, 20, 0}) {

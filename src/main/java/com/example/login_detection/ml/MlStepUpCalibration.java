@@ -330,10 +330,10 @@ public final class MlStepUpCalibration {
      * RULES_V8 = RULES_V7 plus an email step-up for any login the typing rhythm flags.
      */
     /**
-     * Measured by MlCmuKeystrokeEvaluation on the CMU keystroke benchmark (real typists), across days, at the
-     * deployed cutoff: the owner's first login of a session flagged 5.4%, someone who just learned the password 68.3%.
+     * Measured by MlCmuKeystrokeEvaluation on the CMU keystroke benchmark (real typists), across days, split-half
+     * (cutoff chosen on other subjects): owner's logins flagged 4.9%, someone who just learned the password 78.2%.
      */
-    static final double[] CMU_TYPING_RATES = {.054, .683};
+    static final double[] CMU_TYPING_RATES = {.049, .782};
 
     private static void typing(List<Login> logins, Cutoffs cutoffs) {
         typing(logins, cutoffs, "synthetic typists",

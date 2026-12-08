@@ -13,8 +13,9 @@ import java.util.stream.Collectors;
  * when its key count matches the password's length (so autofill, pasting or corrections give no sample), then
  * resamples dwell and flight to {@value #POINTS} points each. The stored 16 numbers no longer reveal the length.
  *
- * Comparison is the scaled Manhattan distance (Araújo et al. 2005; the strongest simple detector in Killourhy and
- * Maxion 2009): the mean over features of |x - mean| / mean absolute deviation of the account's own samples.
+ * Comparison: see {@link #score}. Its main part is the scaled Manhattan distance (Araújo et al. 2005; the strongest
+ * simple detector in Killourhy and Maxion 2009): the mean over features of |x - mean| / mean absolute deviation of
+ * the account's own samples.
  */
 public final class TypingRhythm {
     public static final int POINTS = 8;
@@ -22,6 +23,8 @@ public final class TypingRhythm {
     static final int MAX_MS = 3000;
     /** Keeps one unusually steady feature from dominating: deviations below this many ms are not scaled up. */
     static final double MIN_SPREAD_MS = 10;
+    /** Keeps a history with almost no outliers from turning one outlier into a huge score. */
+    static final double MIN_OUTLIER_SHARE = .05;
 
     private TypingRhythm() {
     }
@@ -106,6 +109,43 @@ public final class TypingRhythm {
             total += Math.abs(sample[f] - mean) / Math.max(spread, MIN_SPREAD_MS);
         }
         return total / sample.length;
+    }
+
+    /**
+     * The step-up score: two detectors, each divided by how far the account's own samples usually are from the
+     * rest of its history (leave-one-out), then added. Scaled Manhattan measures how far the rhythm is overall;
+     * the outlier count is the share of timings more than 1.96 standard deviations from the account's mean.
+     * Dividing by the account's own leave-one-out level makes a steady typist's small deviation count as much as an
+     * erratic typist's large one. On the CMU benchmark this fusion caught more attackers at the same owner
+     * flag rate than scaled Manhattan alone (see MlCmuKeystrokeEvaluation).
+     */
+    public static double score(double[] sample, List<double[]> history) {
+        int n = history.size();
+        double[] looDistance = new double[n];
+        double looOutliers = 0;
+        for (int i = 0; i < n; i++) {
+            var others = new java.util.ArrayList<double[]>(history);
+            double[] held = others.remove(i);
+            looDistance[i] = distance(held, others);
+            looOutliers += outlierShare(held, others);
+        }
+        Arrays.sort(looDistance);
+        double medianDistance = n % 2 == 1 ? looDistance[n / 2] : (looDistance[n / 2 - 1] + looDistance[n / 2]) / 2;
+        return distance(sample, history) / medianDistance
+                + outlierShare(sample, history) / Math.max(looOutliers / n, MIN_OUTLIER_SHARE);
+    }
+
+    /** Share of features more than 1.96 sample standard deviations (at least MIN_SPREAD_MS) from the mean. */
+    static double outlierShare(double[] sample, List<double[]> history) {
+        int outliers = 0;
+        for (int f = 0; f < sample.length; f++) {
+            final int feature = f;
+            double mean = history.stream().mapToDouble(h -> h[feature]).average().orElseThrow();
+            double variance = history.stream().mapToDouble(h -> (h[feature] - mean) * (h[feature] - mean)).sum()
+                    / Math.max(history.size() - 1, 1);
+            if (Math.abs(sample[f] - mean) / Math.max(Math.sqrt(variance), MIN_SPREAD_MS) > 1.96) outliers++;
+        }
+        return (double) outliers / sample.length;
     }
 
     public static String encode(double[] features) {
