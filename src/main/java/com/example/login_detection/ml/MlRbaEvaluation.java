@@ -665,11 +665,36 @@ public final class MlRbaEvaluation {
         return lo;
     }
 
+    /**
+     * The isolation forests the web scored before the labeled models (iforest-v2 on synthetic-v2, iforest-v3 with
+     * the trusted-device flag). The web no longer computes them; they are rebuilt here only for the comparison.
+     */
+    record Forests(IsolationForestModel base, IsolationForestModel device) {
+        static Forests load() {
+            try (var input = MlRbaEvaluation.class.getResourceAsStream("/ml/synthetic-v2/train.csv")) {
+                if (input == null) throw new IllegalStateException("ml/synthetic-v2/train.csv not on the classpath");
+                var rows = MlTrainingEvaluation.parse(input.readAllBytes(), "train", "synthetic-v2");
+                return new Forests(MlTrainingEvaluation.fitTrainingRows(rows), TrustedDeviceFeatureModel.fit(rows));
+            } catch (IOException exception) {
+                throw new java.io.UncheckedIOException(exception);
+            }
+        }
+
+        /** The score the web stored for this login, or NaN when it lacked the history to score it. */
+        double score(LoginFeaturesResponse features) {
+            Boolean trusted = features.trustedDevice();
+            return LoginFeatureVector.from(features)
+                    .map(v -> trusted != null ? device.score(TrustedDeviceFeatureModel.vector(v, trusted)) : base.score(v))
+                    .orElse(Double.NaN);
+        }
+    }
+
     static final class Replay {
         private final Map<Long, Account> accounts = new HashMap<>(8_000_000);
         private final Map<Integer, Map<Long, Integer>> ipFailures = new HashMap<>();
         private final ArrayDeque<long[]> failureQueue = new ArrayDeque<>(); // time, ip hash, user
         private final LoginMlScorer scorer = new LoginMlScorer();
+        private final Forests forests = Forests.load();
         final MlStepUpPolicy policy = new MlStepUpPolicy(true,
                 Double.parseDouble(MlStepUpPolicy.DEFAULT_V9_CUTOFF), Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_CUTOFF),
                 Double.parseDouble(MlStepUpPolicy.DEFAULT_V9_NOTIFY_CUTOFF),
@@ -829,8 +854,8 @@ public final class MlRbaEvaluation {
                 results.v8.get(group).add(verdict.v8().score());
             }
             if (group != Group.NORMAL || normalSeen++ % BASE_MODEL_SAMPLE == 0) {
-                var base = scorer.assess(features);
-                if (base.status() == LoginMlScorer.Status.SCORED) results.base.get(group).add(base.score());
+                double base = forests.score(features);
+                if (Double.isFinite(base)) results.base.get(group).add(base);
             }
             if (verdict.first() == Outcome.ALLOW && !account.failures.isEmpty()) results.failureVariant.get(group)[0]++;
         }
