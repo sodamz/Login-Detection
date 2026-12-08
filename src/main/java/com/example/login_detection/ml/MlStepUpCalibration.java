@@ -329,15 +329,26 @@ public final class MlStepUpCalibration {
      * unfamiliar-attacker rate). All draws are independent of the other features.
      * RULES_V8 = RULES_V7 plus an email step-up for any login the typing rhythm flags.
      */
+    /**
+     * Measured by MlCmuKeystrokeEvaluation on the CMU keystroke benchmark (real typists), across days, at the
+     * deployed cutoff: the owner's first login of a session flagged 5.4%, someone who just learned the password 68.3%.
+     */
+    static final double[] CMU_TYPING_RATES = {.054, .683};
+
     private static void typing(List<Login> logins, Cutoffs cutoffs) {
-        double[] rates = MlTypingRhythmEvaluation.rates(com.example.login_detection.service.TypingRhythmPolicy.CUTOFF);
+        typing(logins, cutoffs, "synthetic typists",
+                MlTypingRhythmEvaluation.rates(com.example.login_detection.service.TypingRhythmPolicy.CUTOFF));
+        typing(logins, cutoffs, "CMU real typists", CMU_TYPING_RATES);
+    }
+
+    private static void typing(List<Login> logins, Cutoffs cutoffs, String source, double[] rates) {
         double habitual = .8, ownerMissing = .02, scripted = .5, local = .3, remoteSignal = .90, normalSignal = .023;
         var networkRandom = new SplittableRandom(0x6E37_5167L);
         double[] networkDraw = logins.stream().mapToDouble(login -> networkRandom.nextDouble()).toArray();
         var random = new SplittableRandom(0x7495_1A6EL);
-        System.out.printf(Locale.ROOT, "%nTyping rhythm (ASSUMED: %.0f%% of owners type by hand; synthetic owner flag rate "
-                        + "%.1f%%, attacker typing flag rate %.1f%%; %.0f%% of attackers send no rhythm)%n",
-                100 * habitual, 100 * rates[0], 100 * rates[1], 100 * scripted);
+        System.out.printf(Locale.ROOT, "%nTyping rhythm, rates from %s (ASSUMED: %.0f%% of owners type by hand; owner "
+                        + "flag rate %.1f%%, attacker typing flag rate %.1f%%; %.0f%% of attackers send no rhythm)%n",
+                source, 100 * habitual, 100 * rates[0], 100 * rates[1], 100 * scripted);
         for (String group : List.of("All", "Trusted context mimic")) {
             int attacks = 0, normal = 0;
             int[] entered = new int[3], takeover = new int[3], stepUp = new int[3];
