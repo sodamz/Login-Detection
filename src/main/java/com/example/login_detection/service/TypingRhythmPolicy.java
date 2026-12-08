@@ -14,8 +14,8 @@ import java.util.Objects;
 /**
  * Compares how the password was typed with the account's own confirmed logins since the last password change.
  *
- * Needs {@value #MIN_HISTORY} typed confirmed logins; uses the newest {@value #HISTORY}. A typed login farther than
- * {@link #CUTOFF} from them asks for an email code. So does a login without a usable sample (pasted, autofilled,
+ * Needs {@value #MIN_HISTORY} typed confirmed logins; uses the newest {@value #HISTORY}. A typed login whose
+ * {@link TypingRhythm#score} exceeds {@link #CUTOFF} asks for an email code. So does a login without a usable sample (pasted, autofilled,
  * or sent by a script) when the newest {@value #MIN_HISTORY} confirmed logins were all typed: someone who switches
  * to a password manager confirms by email once, and that confirmed login ends the streak.
  */
@@ -24,10 +24,10 @@ public class TypingRhythmPolicy {
     public static final int MIN_HISTORY = 10;
     public static final int HISTORY = 20;
     /**
-     * Synthetic calibration (MlTypingRhythmEvaluation): about 5% of an owner's own typed logins land above it.
-     * TypingRhythmPolicyTests checks it still matches.
+     * Calibrated on real typists (MlCmuKeystrokeEvaluation.calibrate, CMU keystroke benchmark): about 5% of an
+     * owner's logins on a later day score above it. TypingRhythmPolicyTests checks it when the data is available.
      */
-    public static final double CUTOFF = 1.7132455933613010;
+    public static final double CUTOFF = 4.2962180396118660;
 
     private final LoginAttemptRepository attempts;
     private final UserRepository users;
@@ -80,10 +80,10 @@ public class TypingRhythmPolicy {
         if (typed.size() < MIN_HISTORY) {
             return new Assessment(Status.LEARNING, null, typed.size(), List.of());
         }
-        double distance = TypingRhythm.distance(sample, new ArrayList<>(typed));
+        double distance = TypingRhythm.score(sample, new ArrayList<>(typed));
         if (distance > CUTOFF) {
             return new Assessment(Status.UNUSUAL, distance, typed.size(), List.of(
-                    "비밀번호 입력 리듬이 이 계정의 평소 입력과 다릅니다(거리 " + TypingRhythm.format(distance)
+                    "비밀번호 입력 리듬이 이 계정의 평소 입력과 다릅니다(점수 " + TypingRhythm.format(distance)
                             + ", 기준 " + TypingRhythm.format(CUTOFF) + ")."));
         }
         return new Assessment(Status.USUAL, distance, typed.size(), List.of());

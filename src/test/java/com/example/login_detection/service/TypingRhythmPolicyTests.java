@@ -1,8 +1,12 @@
 package com.example.login_detection.service;
 
-import com.example.login_detection.ml.MlTypingRhythmEvaluation;
+import com.example.login_detection.ml.MlCmuKeystrokeEvaluation;
 import com.example.login_detection.service.TypingRhythmPolicy.Status;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -26,9 +30,15 @@ class TypingRhythmPolicyTests {
         return history;
     }
 
+    /**
+     * The cutoff comes from real typists. The CMU data is not bundled: set CMU_KEYSTROKE_CSV to
+     * DSL-StrongPasswordData.csv (https://www.cs.cmu.edu/~keystroke/) to check it.
+     */
     @Test
-    void cutoffMatchesTheSyntheticCalibration() {
-        assertEquals(MlTypingRhythmEvaluation.calibrate(), TypingRhythmPolicy.CUTOFF, 1e-12);
+    void cutoffMatchesTheCalibrationOnRealTypists() throws Exception {
+        String data = System.getenv("CMU_KEYSTROKE_CSV");
+        Assumptions.assumeTrue(data != null && Files.exists(Path.of(data)), "CMU_KEYSTROKE_CSV not set");
+        assertEquals(MlCmuKeystrokeEvaluation.calibrate(Path.of(data)), TypingRhythmPolicy.CUTOFF, 1e-12);
     }
 
     @Test
