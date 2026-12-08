@@ -22,24 +22,31 @@ import java.util.function.Predicate;
  * of trusted-device logins that the rules would allow. Cutoffs are therefore chosen on that population:
  * at most {@value #STEP_UP_RATE_LIMIT} of its normal logins may receive an ML step-up, and at most
  * {@value #NOTIFY_RATE_LIMIT} may trigger a new-login notification (the step-up logins included).
+ * A third cutoff, at {@value #SINGLE_MISMATCH_RATE}, decides whether a single fingerprint mismatch asks for a
+ * second factor (rules-v6).
  * Calibration and evaluation use disjoint seeds and the deployed V8/V9 fits.
  */
 public final class MlStepUpCalibration {
     static final double STEP_UP_RATE_LIMIT = .05;
     static final double NOTIFY_RATE_LIMIT = .15;
+    static final double SINGLE_MISMATCH_RATE = .30;
     static final int SEEDS_PER_PROFILE = 5;
     private static final long CALIBRATION_BASE_SEED = 7_500_000_001L;
     private static final long EVALUATION_BASE_SEED = 7_600_000_001L;
     private static final long SALT = 0x3C6EF372FE94F82BL;
 
-    record Cutoffs(double v9, double v8, double notifyV9, double notifyV8, int population) {
+    record Cutoffs(double v9, double v8, double notifyV9, double notifyV8, double mismatchV9, double mismatchV8,
+                   int population) {
     }
 
     /**
      * RULES_FP_ML_FAILURES adds the rules-v5 step-up on recent password failures. The synthetic logins do not say
      * which failures were typos of the real password, so it treats none as one: the worst case for normal users.
+     * RULES_V6 also lets a single fingerprint mismatch through unless the behaviour score reaches the
+     * single-mismatch cutoff (or there is no score). Remembering several verified values per attribute is not
+     * simulated: the synthetic mismatch counts do not model users alternating between known values.
      */
-    private enum Policy { RULES, RULES_FINGERPRINT, RULES_FINGERPRINT_ML, RULES_FP_ML_FAILURES }
+    private enum Policy { RULES, RULES_FINGERPRINT, RULES_FINGERPRINT_ML, RULES_FP_ML_FAILURES, RULES_V6 }
 
     private enum Outcome { ALLOWED, NOTIFIED, STEP_UP, BLOCKED }
 
@@ -85,8 +92,18 @@ public final class MlStepUpCalibration {
         Outcome outcome(Policy policy, Cutoffs cutoffs) {
             Outcome base = rules();
             if (base != Outcome.ALLOWED || policy == Policy.RULES) return base;
-            if (c.mismatches() > 0) return Outcome.STEP_UP;
-            if (policy == Policy.RULES_FP_ML_FAILURES && failures() > 0) return Outcome.STEP_UP;
+            if (policy == Policy.RULES_V6) {
+                if (c.mismatches() >= 2) return Outcome.STEP_UP;
+                if (c.mismatches() == 1 && (routedScore() == null
+                        || routedScore() >= (usesV9() ? cutoffs.mismatchV9() : cutoffs.mismatchV8()))) {
+                    return Outcome.STEP_UP;
+                }
+            } else if (c.mismatches() > 0) {
+                return Outcome.STEP_UP;
+            }
+            if ((policy == Policy.RULES_FP_ML_FAILURES || policy == Policy.RULES_V6) && failures() > 0) {
+                return Outcome.STEP_UP;
+            }
             if (policy == Policy.RULES_FINGERPRINT || routedScore() == null) return Outcome.ALLOWED;
             if (routedScore() >= (usesV9() ? cutoffs.v9() : cutoffs.v8())) return Outcome.STEP_UP;
             if (routedScore() >= (usesV9() ? cutoffs.notifyV9() : cutoffs.notifyV8())) return Outcome.NOTIFIED;
@@ -124,6 +141,8 @@ public final class MlStepUpCalibration {
         System.out.printf(Locale.ROOT, "%s step-up cutoff = %.17g%n", LoginMlScorer.OTP_FAILURE_MODEL_VERSION, cutoffs.v8());
         System.out.printf(Locale.ROOT, "%s notify cutoff = %.17g%n", LoginMlScorer.TRUSTED_DEVICE_AGE_MODEL_VERSION, cutoffs.notifyV9());
         System.out.printf(Locale.ROOT, "%s notify cutoff = %.17g%n", LoginMlScorer.OTP_FAILURE_MODEL_VERSION, cutoffs.notifyV8());
+        System.out.printf(Locale.ROOT, "%s single-mismatch cutoff = %.17g%n", LoginMlScorer.TRUSTED_DEVICE_AGE_MODEL_VERSION, cutoffs.mismatchV9());
+        System.out.printf(Locale.ROOT, "%s single-mismatch cutoff = %.17g%n", LoginMlScorer.OTP_FAILURE_MODEL_VERSION, cutoffs.mismatchV8());
 
         // The cutoffs are fixed above; the evaluation logins come from separate seeds.
         var evaluation = logins(parent, train, v8, v9, EVALUATION_BASE_SEED, seedCount);
@@ -154,6 +173,8 @@ public final class MlStepUpCalibration {
                 cutoff(population, Login::v8Score, STEP_UP_RATE_LIMIT),
                 cutoff(v9Population, Login::v9Score, NOTIFY_RATE_LIMIT),
                 cutoff(population, Login::v8Score, NOTIFY_RATE_LIMIT),
+                cutoff(v9Population, Login::v9Score, SINGLE_MISMATCH_RATE),
+                cutoff(population, Login::v8Score, SINGLE_MISMATCH_RATE),
                 population.size());
     }
 

@@ -28,8 +28,8 @@ public record DeviceFingerprint(String browser, String os, String screen, String
                 browserFamily(userAgent),
                 operatingSystem(userAgent),
                 screen(request.getHeader(SCREEN_HEADER)),
-                matching(request.getHeader(TIME_ZONE_HEADER), TIME_ZONE, false),
-                matching(request.getHeader(LANGUAGE_HEADER), LANGUAGE, true)
+                timeZone(request.getHeader(TIME_ZONE_HEADER)),
+                language(request.getHeader(LANGUAGE_HEADER))
         );
     }
 
@@ -39,11 +39,18 @@ public record DeviceFingerprint(String browser, String os, String screen, String
      * Returns null when no baseline was recorded (devices registered before this check existed).
      */
     public Integer mismatchesFrom(DeviceFingerprint enrolled) {
+        return mismatchesFrom(enrolled, KnownDeviceValues.NONE);
+    }
+
+    /** As above, but a screen, time zone or language verified earlier on this device also counts as a match. */
+    public Integer mismatchesFrom(DeviceFingerprint enrolled, KnownDeviceValues known) {
         if (enrolled == null || enrolled.isEmpty()) {
             return null;
         }
-        return differs(enrolled.browser, browser) + differs(enrolled.os, os) + differs(enrolled.screen, screen)
-                + differs(enrolled.timeZone, timeZone) + differs(enrolled.language, language);
+        return differs(enrolled.browser, browser) + differs(enrolled.os, os)
+                + (known.knowsScreen(screen) ? 0 : differs(enrolled.screen, screen))
+                + (known.knowsTimeZone(timeZone) ? 0 : differs(enrolled.timeZone, timeZone))
+                + (known.knowsLanguage(language) ? 0 : differs(enrolled.language, language));
     }
 
     public boolean isEmpty() {
@@ -85,6 +92,14 @@ public record DeviceFingerprint(String browser, String os, String screen, String
         int first = Integer.parseInt(match.group(1));
         int second = Integer.parseInt(match.group(2));
         return Math.max(first, second) + "x" + Math.min(first, second);
+    }
+
+    static String timeZone(String value) {
+        return matching(value, TIME_ZONE, false);
+    }
+
+    static String language(String value) {
+        return matching(value, LANGUAGE, true);
     }
 
     private static String matching(String value, Pattern pattern, boolean lowerCase) {

@@ -81,7 +81,8 @@ public class TrustedDeviceService {
                     ? null : ageAt(lastMfaAt, attemptedAt);
             var enrolled = new DeviceFingerprint(device.getFingerprintBrowser(), device.getFingerprintOs(),
                     device.getFingerprintScreen(), device.getFingerprintTimeZone(), device.getFingerprintLanguage());
-            Integer mismatches = DeviceFingerprint.from(request).mismatchesFrom(enrolled);
+            Integer mismatches = DeviceFingerprint.from(request)
+                    .mismatchesFrom(enrolled, KnownDeviceValues.decode(device.getFingerprintKnownValues()));
             return new TrustedDeviceSnapshot(device.getId(), enrollmentAge, lastMfaAge, mismatches);
         } catch (DataAccessException | TransactionException failure) {
             log.warn("기기 신뢰 상태를 확인할 수 없습니다.");

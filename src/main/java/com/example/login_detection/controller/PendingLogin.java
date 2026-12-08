@@ -17,7 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
-/** Shared by the email-code and authenticator-app step-ups: checks the pending login and completes it. */
+/** Shared by the passkey and email-code steps: checks the pending login and completes it. */
 @Component
 class PendingLogin {
     private final TrustedDeviceService trustedDeviceService;
@@ -30,10 +30,23 @@ class PendingLogin {
     }
 
     HttpSession requirePendingSession(Authentication authentication, HttpServletRequest request) {
-        boolean pending = authentication != null
+        return requireSession(authentication, request, "MFA_PENDING");
+    }
+
+    /** A login that passed its first checks and must now register a passkey before it gets full access. */
+    HttpSession requireSetupSession(Authentication authentication, HttpServletRequest request) {
+        return requireSession(authentication, request, "PASSKEY_SETUP");
+    }
+
+    static boolean has(Authentication authentication, String authority) {
+        return authentication != null
                 && authentication.isAuthenticated()
                 && authentication.getAuthorities().stream()
-                .anyMatch(authority -> authority.getAuthority().equals("MFA_PENDING"));
+                .anyMatch(granted -> granted.getAuthority().equals(authority));
+    }
+
+    private HttpSession requireSession(Authentication authentication, HttpServletRequest request, String authority) {
+        boolean pending = has(authentication, authority);
 
         HttpSession session = request.getSession(false);
 
@@ -71,21 +84,35 @@ class PendingLogin {
     void complete(
             Authentication authentication, Long attemptId, HttpServletRequest request, HttpServletResponse response
     ) {
+        elevate(authentication, "FULL_ACCESS", request, response);
+
+        Long deviceId = trustedDeviceService.trust(authentication.getName(), request, response);
+        loginAttemptService.confirmSuccessfulLogin(authentication.getName(), attemptId, deviceId);
+    }
+
+    /**
+     * Moves a pending login whose email code or recovery code succeeded to the passkey registration step.
+     * The browser is not trusted and the login is not confirmed until the passkey is registered.
+     */
+    void requirePasskeySetup(Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
+        elevate(authentication, "PASSKEY_SETUP", request, response);
+    }
+
+    private void elevate(
+            Authentication authentication, String authority, HttpServletRequest request, HttpServletResponse response
+    ) {
         // 권한 상승 시 세션 ID 변경
         request.changeSessionId();
 
         var updated = UsernamePasswordAuthenticationToken.authenticated(
                 authentication.getPrincipal(),
                 null,
-                List.of(new SimpleGrantedAuthority("FULL_ACCESS"))
+                List.of(new SimpleGrantedAuthority(authority))
         );
 
         var context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(updated);
         SecurityContextHolder.setContext(context);
         contextRepository.saveContext(context, request, response);
-
-        Long deviceId = trustedDeviceService.trust(authentication.getName(), request, response);
-        loginAttemptService.confirmSuccessfulLogin(authentication.getName(), attemptId, deviceId);
     }
 }

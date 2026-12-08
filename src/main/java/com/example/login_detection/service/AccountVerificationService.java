@@ -73,13 +73,13 @@ public class AccountVerificationService {
         credentials.changeEmail(principal, current.newEmail());
     }
 
-    /** Emails the current address a code that must accompany turning on the authenticator app. */
-    public synchronized void sendTotpSetupCode(AccountPrincipal principal, String sessionId) {
-        begin(principal, sessionId, Stage.TOTP_SETUP, null);
+    /** Emails the current address a code that must accompany adding a passkey from account settings. */
+    public synchronized void sendPasskeySetupCode(AccountPrincipal principal, String sessionId) {
+        begin(principal, sessionId, Stage.PASSKEY_SETUP, null);
     }
 
-    public synchronized void consumeTotpSetupCode(AccountPrincipal principal, String sessionId, String code) {
-        consume(principal, sessionId, Stage.TOTP_SETUP, code);
+    public synchronized void consumePasskeySetupCode(AccountPrincipal principal, String sessionId, String code) {
+        consume(principal, sessionId, Stage.PASSKEY_SETUP, code);
     }
 
     private void begin(AccountPrincipal principal, String sessionId, Stage stage, String newEmail) {
@@ -167,7 +167,7 @@ public class AccountVerificationService {
         PASSWORD("비밀번호 변경을 위한 인증번호입니다."),
         CURRENT_EMAIL("이메일 변경을 위해 현재 주소를 확인하는 인증번호입니다."),
         NEW_EMAIL("이메일 변경을 위해 새 주소를 확인하는 인증번호입니다."),
-        TOTP_SETUP("인증 앱 등록을 위한 인증번호입니다.");
+        PASSKEY_SETUP("패스키 등록을 위한 인증번호입니다.");
 
         private final String description;
 

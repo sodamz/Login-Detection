@@ -66,6 +66,22 @@ public class RuleDetectionService {
             Boolean mlStepUp,
             Long unexplainedFailures
     ) {
+        return evaluate(features, fingerprintMismatches, mlStepUp, unexplainedFailures, null);
+    }
+
+    /**
+     * mlConfirmsSingleMismatch is MlStepUpPolicy's verdict on a single fingerprint mismatch (null when not
+     * consulted). When false, a login whose only browser change is one attribute stays allowed: monitors and
+     * time zones change often, so one difference on an otherwise ordinary login is not worth a code.
+     * Two or more differences always step up.
+     */
+    public RuleDetectionResponse evaluate(
+            LoginFeaturesResponse features,
+            Integer fingerprintMismatches,
+            Boolean mlStepUp,
+            Long unexplainedFailures,
+            Boolean mlConfirmsSingleMismatch
+    ) {
         int score = 0;
         List<String> reasons = new ArrayList<>();
 
@@ -106,10 +122,14 @@ public class RuleDetectionService {
             reasons.add("이메일 인증으로 등록된 기기인지 확인할 수 없습니다.");
         }
 
-        boolean fingerprintChanged = Boolean.TRUE.equals(features.trustedDevice())
+        boolean anyMismatch = Boolean.TRUE.equals(features.trustedDevice())
                 && fingerprintMismatches != null && fingerprintMismatches > 0;
+        boolean fingerprintChanged = anyMismatch
+                && (fingerprintMismatches > 1 || !Boolean.FALSE.equals(mlConfirmsSingleMismatch));
         if (fingerprintChanged) {
-            reasons.add("신뢰 기기의 브라우저 특징이 마지막 이메일 인증 때와 " + fingerprintMismatches + "개 다릅니다.");
+            reasons.add("신뢰 기기의 브라우저 특징이 인증된 값과 " + fingerprintMismatches + "개 다릅니다.");
+        } else if (anyMismatch) {
+            reasons.add("신뢰 기기의 브라우저 특징 1개가 다르지만, ML 행동 분석상 평소와 비슷해 추가 인증하지 않습니다.");
         }
 
         boolean guessedPassword = Boolean.TRUE.equals(features.trustedDevice())
@@ -149,7 +169,7 @@ public class RuleDetectionService {
 
         return new RuleDetectionResponse(
                 features.attemptId(),
-                ruleVersion(features, fingerprintMismatches, mlStepUp, unexplainedFailures),
+                ruleVersion(features, fingerprintMismatches, mlStepUp, unexplainedFailures, mlConfirmsSingleMismatch),
                 score,
                 riskLevel,
                 insufficientData,
@@ -161,9 +181,11 @@ public class RuleDetectionService {
     }
 
     private static String ruleVersion(
-            LoginFeaturesResponse features, Integer fingerprintMismatches, Boolean mlStepUp, Long unexplainedFailures
+            LoginFeaturesResponse features, Integer fingerprintMismatches, Boolean mlStepUp, Long unexplainedFailures,
+            Boolean mlConfirmsSingleMismatch
     ) {
         if (features.trustedDevice() == null) return "rules-v1";
+        if (mlConfirmsSingleMismatch != null) return "rules-v6";
         if (unexplainedFailures != null) return "rules-v5";
         if (mlStepUp != null) return "rules-v4";
         return fingerprintMismatches == null ? "rules-v2" : "rules-v3";
