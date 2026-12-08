@@ -25,9 +25,13 @@ import java.util.function.Predicate;
  */
 public final class MlStepUpCalibration {
     static final double STEP_UP_RATE_LIMIT = .035;
+    static final int SEEDS_PER_PROFILE = 5;
     private static final long CALIBRATION_BASE_SEED = 7_500_000_001L;
     private static final long EVALUATION_BASE_SEED = 7_600_000_001L;
     private static final long SALT = 0x3C6EF372FE94F82BL;
+
+    record Cutoffs(double v9, double v8, int population) {
+    }
 
     private enum Policy { RULES, RULES_FINGERPRINT, RULES_FINGERPRINT_ML }
 
@@ -97,23 +101,20 @@ public final class MlStepUpCalibration {
             throw new IllegalArgumentException("Usage: MlStepUpCalibration <labeled-fit.csv> <fresh data parent> "
                     + "[seeds per profile, default 5]");
         }
-        int seedCount = args.length == 3 ? Integer.parseInt(args[2]) : 5;
+        int seedCount = args.length == 3 ? Integer.parseInt(args[2]) : SEEDS_PER_PROFILE;
         var train = MlTrainingEvaluation.parse(Files.readAllBytes(Path.of(args[0])), "train", "synthetic-v2");
         var v8 = MlOtpFailureComparison.fit(train);
         var v9 = MlTrustedDeviceAgeComparison.fit(train);
         Path parent = Path.of(args[1]);
 
-        var calibration = logins(parent, train, v8, v9, CALIBRATION_BASE_SEED, seedCount);
-        var population = calibration.stream().filter(Login::rulesAllowTrusted).toList();
-        double v9Cutoff = cutoff(population.stream().filter(Login::usesV9).toList(), Login::v9Score);
-        // In the app V8 scores trusted devices without age data (registered before V9). The simulation gives every
-        // trusted device ages, so V8 is calibrated on the same logins as if their ages were unavailable.
-        double v8Cutoff = cutoff(population, Login::v8Score);
+        Cutoffs cutoffs = calibrate(train, v8, v9, parent, seedCount);
+        double v9Cutoff = cutoffs.v9();
+        double v8Cutoff = cutoffs.v8();
 
         System.out.println("SYNTHETIC ONLY: ML step-up cutoffs for trusted-device logins the rules would allow.");
         System.out.printf(Locale.ROOT, "Calibration: %d seeds per profile (WEAK, STRONG), %d rule-allowed trusted logins. "
                 + "Target: ML step-up for at most %.1f%% of their normal logins.%n",
-                seedCount, population.size(), 100 * STEP_UP_RATE_LIMIT);
+                seedCount, cutoffs.population(), 100 * STEP_UP_RATE_LIMIT);
         System.out.printf(Locale.ROOT, "%s cutoff = %.17g%n", LoginMlScorer.TRUSTED_DEVICE_AGE_MODEL_VERSION, v9Cutoff);
         System.out.printf(Locale.ROOT, "%s cutoff = %.17g%n", LoginMlScorer.OTP_FAILURE_MODEL_VERSION, v8Cutoff);
 
@@ -126,6 +127,23 @@ public final class MlStepUpCalibration {
                 login -> login.c().trustedMimic() && login.c().mismatches() == 0, v9Cutoff, v8Cutoff);
         report("Normal - single password typo", evaluation, login -> login.c().singleTypo(), v9Cutoff, v8Cutoff);
         System.out.println("\nThese synthetic rates do not establish real-world efficacy or step-up frequency.");
+    }
+
+    /** Recomputes the cutoffs MlStepUpPolicy uses by default; MlStepUpPolicyTests checks they still agree. */
+    static Cutoffs calibrate(List<Row> train, Path parent) throws IOException {
+        return calibrate(train, MlOtpFailureComparison.fit(train), MlTrustedDeviceAgeComparison.fit(train),
+                parent, SEEDS_PER_PROFILE);
+    }
+
+    private static Cutoffs calibrate(List<Row> train, LabeledLoginRiskModel v8, LabeledLoginRiskModel v9,
+                                     Path parent, int seedCount) throws IOException {
+        var calibration = logins(parent, train, v8, v9, CALIBRATION_BASE_SEED, seedCount);
+        var population = calibration.stream().filter(Login::rulesAllowTrusted).toList();
+        double v9Cutoff = cutoff(population.stream().filter(Login::usesV9).toList(), Login::v9Score);
+        // In the app V8 scores trusted devices without age data (registered before V9). The simulation gives every
+        // trusted device ages, so V8 is calibrated on the same logins as if their ages were unavailable.
+        double v8Cutoff = cutoff(population, Login::v8Score);
+        return new Cutoffs(v9Cutoff, v8Cutoff, population.size());
     }
 
     private static List<Login> logins(Path parent, List<Row> train, LabeledLoginRiskModel v8, LabeledLoginRiskModel v9,

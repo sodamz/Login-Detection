@@ -1,7 +1,14 @@
 package com.example.login_detection.ml;
 
-/** Dependency-free checks; run main with the production ML classes on the classpath. */
+import org.junit.jupiter.api.Test;
+
+/** Dependency-free checks; runs under mvn test, or run main with the production ML classes on the classpath. */
 public final class MlSelfTest {
+    @Test
+    void allChecksPass() {
+        main(new String[0]);
+    }
+
     public static void main(String[] args) {
         var a = IsolationForestModel.fit(MlDemo.demoTrainingData(), 200, 256, 42);
         var b = IsolationForestModel.fit(MlDemo.demoTrainingData(), 200, 256, 42);

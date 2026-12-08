@@ -15,13 +15,17 @@ import java.util.Map;
  */
 @Component
 public class MlStepUpPolicy {
+    // Output of MlStepUpCalibration for the deployed V8/V9 fits; MlStepUpPolicyTests fails if they drift.
+    static final String DEFAULT_V9_CUTOFF = "0.49883243173267850";
+    static final String DEFAULT_V8_CUTOFF = "0.50883638367131710";
+
     private final boolean enabled;
     private final Map<String, Double> cutoffs;
 
     public MlStepUpPolicy(
             @Value("${login.ml.step-up.enabled:true}") boolean enabled,
-            @Value("${login.ml.step-up.cutoff.v9:0.49883243173267850}") double v9Cutoff,
-            @Value("${login.ml.step-up.cutoff.v8:0.50883638367131710}") double v8Cutoff
+            @Value("${login.ml.step-up.cutoff.v9:" + DEFAULT_V9_CUTOFF + "}") double v9Cutoff,
+            @Value("${login.ml.step-up.cutoff.v8:" + DEFAULT_V8_CUTOFF + "}") double v8Cutoff
     ) {
         this.enabled = enabled;
         this.cutoffs = Map.of(

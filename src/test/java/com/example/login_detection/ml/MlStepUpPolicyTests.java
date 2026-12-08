@@ -6,11 +6,15 @@ import com.example.login_detection.ml.LoginMlScorer.Status;
 import com.example.login_detection.service.LoginFeatureService;
 import com.example.login_detection.service.RuleDetectionService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -65,8 +69,26 @@ class MlStepUpPolicyTests {
     /** The deployed default cutoffs must keep a strong V9 score stepping up and a clean login allowed. */
     @Test
     void deployedCutoffsSeparateObviousCases() {
-        var deployed = new MlStepUpPolicy(true, 0.49883243173267850, 0.50883638367131710);
+        var deployed = new MlStepUpPolicy(true, Double.parseDouble(MlStepUpPolicy.DEFAULT_V9_CUTOFF),
+                Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_CUTOFF));
         assertTrue(deployed.requiresStepUp(new Assessment(V9, Status.SCORED, .95)));
         assertFalse(deployed.requiresStepUp(new Assessment(V9, Status.SCORED, .05)));
+    }
+
+    /**
+     * Fails when a model, its training data or the synthetic generator changes without updating the cutoffs.
+     * Fix: run MlStepUpCalibration and copy its printed cutoffs into MlStepUpPolicy.
+     */
+    @Test
+    void defaultCutoffsMatchCalibrationOfTheDeployedModels(@TempDir Path data) throws IOException {
+        byte[] labeled;
+        try (var input = getClass().getClassLoader().getResourceAsStream("ml/synthetic-v5/labeled-fit.csv")) {
+            assertNotNull(input, "labeled-fit.csv must be on the classpath");
+            labeled = input.readAllBytes();
+        }
+        var cutoffs = MlStepUpCalibration.calibrate(MlTrainingEvaluation.parse(labeled, "train", "synthetic-v2"), data);
+        String rerun = "Model or data changed: rerun MlStepUpCalibration and update MlStepUpPolicy defaults";
+        assertEquals(Double.parseDouble(MlStepUpPolicy.DEFAULT_V9_CUTOFF), cutoffs.v9(), 0, rerun);
+        assertEquals(Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_CUTOFF), cutoffs.v8(), 0, rerun);
     }
 }
