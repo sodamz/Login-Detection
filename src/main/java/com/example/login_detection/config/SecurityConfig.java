@@ -4,6 +4,7 @@ import com.example.login_detection.dto.RuleDetectionResponse;
 import com.example.login_detection.repository.UserRepository;
 import com.example.login_detection.service.LoginAttemptService;
 import com.example.login_detection.service.LoginNotificationService;
+import com.example.login_detection.service.PasskeyService;
 import com.example.login_detection.service.PasswordTypoChecker;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -56,6 +57,7 @@ public class SecurityConfig {
             LoginAttemptService loginAttemptService,
             UserRepository userRepository,
             LoginNotificationService loginNotificationService,
+            PasskeyService passkeyService,
             PasswordTypoChecker passwordTypoChecker
     ) throws Exception {
 
@@ -101,8 +103,18 @@ public class SecurityConfig {
                                 HttpMethod.POST,
                                 "/api/auth/email/send",
                                 "/api/auth/email/verify",
-                                "/api/auth/totp/verify"
+                                "/api/auth/totp/verify",
+                                "/api/auth/passkey/options",
+                                "/api/auth/passkey/verify",
+                                "/api/auth/passkey/recovery"
                         ).hasAuthority("MFA_PENDING")
+
+                        // 첫 패스키(또는 복구 후 새 패스키) 등록 단계, 로그인 후 패스키 추가
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/auth/passkey/register/options",
+                                "/api/auth/passkey/register"
+                        ).hasAnyAuthority("PASSKEY_SETUP", "FULL_ACCESS")
 
                         // 나머지 API는 정식 접근 권한 필요
                         .anyRequest().hasAuthority("FULL_ACCESS")
@@ -141,32 +153,38 @@ public class SecurityConfig {
                             }
 
                             switch (result.recommendedAction()) {
-                                case "ALLOW" -> {
-                                    saveAuthentication(
-                                            request,
-                                            response,
-                                            authentication,
-                                            "FULL_ACCESS",
-                                            result.attemptId(),
-                                            contextRepository
-                                    );
-                                    loginAttemptService.confirmSuccessfulLogin(
-                                            authentication.getName(), result.attemptId(), null);
-                                    if (result.notifyOwner()) {
+                                case "ALLOW", "REQUIRE_ADDITIONAL_AUTH" -> {
+                                    boolean allow = result.recommendedAction().equals("ALLOW");
+                                    Long accountId = authentication.getPrincipal() instanceof AccountPrincipal principal
+                                            ? principal.accountId() : null;
+
+                                    if (allow && result.notifyOwner()) {
                                         loginNotificationService.notifyOwner(
                                                 authentication.getName(), result.attemptId(), request);
                                     }
 
-                                    writeJson(
-                                            response,
-                                            200,
-                                            """
-                                            {"status":"AUTHENTICATED","message":"로그인 완료"}
-                                            """
-                                    );
-                                }
+                                    if (allow && !passkeyService.isRequired()) {
+                                        saveAuthentication(
+                                                request,
+                                                response,
+                                                authentication,
+                                                "FULL_ACCESS",
+                                                result.attemptId(),
+                                                contextRepository
+                                        );
+                                        loginAttemptService.confirmSuccessfulLogin(
+                                                authentication.getName(), result.attemptId(), null);
 
-                                case "REQUIRE_ADDITIONAL_AUTH" -> {
+                                        writeJson(
+                                                response,
+                                                200,
+                                                """
+                                                {"status":"AUTHENTICATED","message":"로그인 완료"}
+                                                """
+                                        );
+                                        return;
+                                    }
+
                                     saveAuthentication(
                                             request,
                                             response,
@@ -176,21 +194,21 @@ public class SecurityConfig {
                                             contextRepository
                                     );
 
-                                    // Accounts with an authenticator app must use it instead of email.
-                                    boolean totp = authentication.getPrincipal() instanceof AccountPrincipal principal
-                                            && userRepository.findById(principal.accountId())
-                                                    .map(com.example.login_detection.entity.User::isTotpEnabled)
-                                                    .orElse(false);
+                                    // Every login ends with the account's passkey. Accounts without one first prove
+                                    // themselves with the authenticator app or an emailed code, then register one.
+                                    String method = secondStep(accountId, passkeyService, userRepository);
+                                    String message = switch (method) {
+                                        case "PASSKEY" -> "패스키(Windows Hello) 확인이 필요합니다.";
+                                        case "TOTP" -> "인증 앱 코드가 필요합니다.";
+                                        default -> "이메일 추가 인증이 필요합니다.";
+                                    };
                                     writeJson(
                                             response,
                                             202,
-                                            totp
-                                                    ? """
-                                                      {"status":"MFA_REQUIRED","method":"TOTP","message":"인증 앱 코드가 필요합니다."}
-                                                      """
-                                                    : """
-                                                      {"status":"MFA_REQUIRED","method":"EMAIL","message":"이메일 추가 인증이 필요합니다."}
-                                                      """
+                                            "{\"status\":\"MFA_REQUIRED\",\"method\":\"" + method
+                                                    + "\",\"passkeySetupRequired\":"
+                                                    + (passkeyService.isRequired() && !method.equals("PASSKEY"))
+                                                    + ",\"message\":\"" + message + "\"}"
                                     );
                                 }
 
@@ -293,6 +311,20 @@ public class SecurityConfig {
                 );
 
         return http.build();
+    }
+
+    /** The login step a pending session must pass: PASSKEY, TOTP or EMAIL. Also used by the status endpoint. */
+    public static String secondStep(Long accountId, PasskeyService passkeyService, UserRepository userRepository) {
+        if (accountId == null) {
+            return "EMAIL";
+        }
+        if (passkeyService.isRequired() && passkeyService.hasPasskey(accountId)) {
+            return "PASSKEY";
+        }
+        boolean totp = userRepository.findById(accountId)
+                .map(com.example.login_detection.entity.User::isTotpEnabled)
+                .orElse(false);
+        return totp ? "TOTP" : "EMAIL";
     }
 
     private static void saveAuthentication(

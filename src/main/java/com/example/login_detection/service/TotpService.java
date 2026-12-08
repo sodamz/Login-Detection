@@ -13,18 +13,12 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HexFormat;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -37,10 +31,9 @@ import java.util.Map;
 public class TotpService {
     static final String PENDING_SECRET = "PENDING_TOTP_SECRET";
     static final String ISSUER = "Login Detection";
-    static final int RECOVERY_CODES = 8;
+    static final int RECOVERY_CODES = RecoveryCodes.COUNT;
     private static final int MAX_FAILURES = 5;
     private static final Duration FAILURE_WINDOW = Duration.ofMinutes(15);
-    private static final String RECOVERY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 
     private final UserRepository users;
     private final TotpRecoveryCodeRepository recoveryCodes;
@@ -200,35 +193,16 @@ public class TotpService {
     }
 
     private List<String> newRecoveryCodes() {
-        var codes = new ArrayList<String>(RECOVERY_CODES);
-        for (int index = 0; index < RECOVERY_CODES; index++) {
-            var code = new StringBuilder(11);
-            for (int position = 0; position < 10; position++) {
-                if (position == 5) code.append('-');
-                code.append(RECOVERY_ALPHABET.charAt(random.nextInt(RECOVERY_ALPHABET.length())));
-            }
-            codes.add(code.toString());
-        }
-        return List.copyOf(codes);
+        return RecoveryCodes.generate(random);
     }
 
     /** Accepts recovery codes typed with any case, spaces or a missing hyphen. */
     static String normalizeRecovery(String code) {
-        String compact = code.toLowerCase(Locale.ROOT).replace("-", "").replace(" ", "");
-        if (!compact.matches("[" + RECOVERY_ALPHABET + "]{10}")) {
-            return null;
-        }
-        return compact.substring(0, 5) + "-" + compact.substring(5);
+        return RecoveryCodes.normalize(code);
     }
 
     private static String hash(Long accountId, String recoveryCode) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest((accountId + ":" + recoveryCode).getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
-        } catch (NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException("SHA-256 is required", impossible);
-        }
+        return RecoveryCodes.hash(accountId, recoveryCode);
     }
 
     private synchronized void checkFailures(Long accountId) {

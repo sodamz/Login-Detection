@@ -1,6 +1,7 @@
 package com.example.login_detection.controller;
 
 import com.example.login_detection.service.EmailVerificationService;
+import com.example.login_detection.service.PasskeyService;
 import com.example.login_detection.service.TotpService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -20,15 +21,18 @@ public class EmailVerificationController {
     private final EmailVerificationService verificationService;
     private final PendingLogin pendingLogin;
     private final TotpService totpService;
+    private final PasskeyService passkeyService;
 
     public EmailVerificationController(
             EmailVerificationService verificationService,
             PendingLogin pendingLogin,
-            TotpService totpService
+            TotpService totpService,
+            PasskeyService passkeyService
     ) {
         this.verificationService = verificationService;
         this.pendingLogin = pendingLogin;
         this.totpService = totpService;
+        this.passkeyService = passkeyService;
     }
 
     @PostMapping("/send")
@@ -69,19 +73,34 @@ public class EmailVerificationController {
                     session.getId(),
                     body.code()
             );
-            pendingLogin.complete(authentication, attemptId, request, response);
+            if (passkeyService.isRequired()) {
+                // The emailed code only bootstraps an account that has no passkey yet.
+                pendingLogin.requirePasskeySetup(authentication, request, response);
+            } else {
+                pendingLogin.complete(authentication, attemptId, request, response);
+            }
         }
 
+        if (passkeyService.isRequired()) {
+            return Map.of(
+                    "status", "PASSKEY_SETUP_REQUIRED",
+                    "message", "이메일 인증이 완료되었습니다. 이 노트북에 패스키를 등록하세요."
+            );
+        }
         return Map.of(
                 "status", "AUTHENTICATED",
                 "message", "이메일 인증 및 로그인이 완료되었습니다."
         );
     }
 
-    /** Accounts with an authenticator app must not fall back to email, or mailbox access would be enough. */
+    /** Accounts with a passkey or an authenticator app must not fall back to email, or mailbox access would be enough. */
     private HttpSession requireEmailStepUp(Authentication authentication, HttpServletRequest request) {
         HttpSession session = pendingLogin.requirePendingSession(authentication, request);
-        if (totpService.isEnabled(PendingLogin.accountId(authentication))) {
+        Long accountId = PendingLogin.accountId(authentication);
+        if (passkeyService.isRequired() && passkeyService.hasPasskey(accountId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "이 계정은 패스키로 확인해야 합니다.");
+        }
+        if (totpService.isEnabled(accountId)) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     "이 계정은 인증 앱 코드로 추가 인증해야 합니다."

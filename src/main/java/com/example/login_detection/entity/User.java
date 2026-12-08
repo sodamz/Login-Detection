@@ -43,6 +43,10 @@ public class User {
     @Column(name = "totp_last_step")
     private Long totpLastStep;
 
+    // WebAuthn user handle (base64url, 64 random bytes). Null until the first passkey is registered.
+    @Column(name = "passkey_user_handle", length = 100, unique = true)
+    private String passkeyUserHandle;
+
     // JPA 사용을 위한 기본 생성자
     protected User() {
     }
@@ -116,6 +120,14 @@ public class User {
         totpSecret = secret;
         totpLastStep = acceptedStep;
         securityRevision = getSecurityRevision() + 1;
+    }
+
+    public String getPasskeyUserHandle() {
+        return passkeyUserHandle;
+    }
+
+    public void assignPasskeyUserHandle(String handle) {
+        passkeyUserHandle = handle;
     }
 
     public void disableTotp() {

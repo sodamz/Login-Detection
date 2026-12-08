@@ -46,6 +46,8 @@ let memberEmail = "";
 let newMemberEmail = "";
 let mfaMethod = "EMAIL";
 let totpEnabled = false;
+// Every login ends with a passkey (Windows Hello). Learned from the login and status responses.
+let passkeyRequired = false;
 const NUDGE_DISMISSED_KEY = "totpNudgeDismissed";
 // Token from the "this wasn't me" link of a new-login notification; read once, then removed from the URL.
 const reportToken = new URLSearchParams(location.search).get("report");
@@ -57,13 +59,24 @@ function showNotice(message, tone = "info") {
   notice.hidden = !message;
 }
 
-function showScreen(id, { email = "", focus = true, method = "EMAIL" } = {}) {
-  if (currentScreen === "mfa" && id !== "mfa") {
+function showScreen(id, { email = "", focus = true, method = "EMAIL", passkeySetup = false } = {}) {
+  if (["mfa", "passkey", "passkey-setup"].includes(id)) pendingEmail = email || pendingEmail;
+  if (currentScreen === "mfa" && id !== "mfa" && id !== "passkey-setup") {
     codeInput.value = "";
     sendCode.textContent = "인증번호 받기";
     pendingEmail = "";
   }
   if (currentScreen === "done" && id !== "done") clearMemberStatus();
+  if (id === "passkey") {
+    byId("passkey-recovery-form").reset();
+    byId("passkey-recovery").open = false;
+  }
+  if (id === "passkey-setup") {
+    byId("passkey-setup-step").hidden = false;
+    byId("passkey-codes").hidden = true;
+    byId("passkey-codes-list").replaceChildren();
+    byId("passkey-setup-logout").hidden = false;
+  }
   if (currentScreen === "account-settings" && id !== "account-settings") resetAccountSettings();
   if (id !== "done" && id !== "account-settings") memberEmail = "";
   currentScreen = id;
@@ -76,8 +89,7 @@ function showScreen(id, { email = "", focus = true, method = "EMAIL" } = {}) {
     else tab.removeAttribute("aria-current");
   }
   if (id === "mfa") {
-    applyMfaMethod(method);
-    pendingEmail = email;
+    applyMfaMethod(method, passkeySetup);
     codeInput.disabled = false;
     verifyCode.disabled = false;
   }
@@ -94,20 +106,22 @@ function showScreen(id, { email = "", focus = true, method = "EMAIL" } = {}) {
 }
 
 // Accounts with an authenticator app confirm logins with it instead of an emailed code.
-function applyMfaMethod(method) {
+function applyMfaMethod(method, passkeySetup = false) {
   mfaMethod = method === "TOTP" ? "TOTP" : "EMAIL";
   const totp = mfaMethod === "TOTP";
   byId("mfa-title").textContent = totp ? "인증 앱 확인" : "이메일 인증";
-  byId("mfa-subtitle").textContent = totp
-    ? "인증 앱의 6자리 코드를 입력하세요. 휴대폰이 없으면 복구 코드를 입력할 수 있어요."
-    : "가입한 이메일로 인증번호를 받아 로그인을 완료하세요.";
+  byId("mfa-subtitle").textContent = passkeySetup
+    ? "아직 등록한 패스키가 없어요. 처음 한 번만 가입한 이메일로 본인 확인을 한 뒤, 이 노트북에 패스키를 등록해요."
+    : totp
+      ? "인증 앱의 6자리 코드를 입력하세요. 휴대폰이 없으면 복구 코드를 입력할 수 있어요."
+      : "가입한 이메일로 인증번호를 받아 로그인을 완료하세요.";
   byId("mfa-code-label").textContent = totp ? "인증 앱 코드 또는 복구 코드" : "인증번호";
   sendCode.hidden = totp;
   codeInput.maxLength = totp ? 20 : 6;
   codeInput.inputMode = totp ? "text" : "numeric";
   if (totp) codeInput.removeAttribute("pattern");
   else codeInput.setAttribute("pattern", "[0-9]{6}");
-  verifyCode.textContent = totp ? "확인하고 로그인" : "인증하고 로그인";
+  verifyCode.textContent = passkeySetup ? "확인하고 패스키 등록으로" : totp ? "확인하고 로그인" : "인증하고 로그인";
 }
 
 function setTotpEnabled(enabled, recoveryCodesLeft = 0) {
@@ -140,6 +154,7 @@ async function loadTotpStatus() {
 async function refreshTotpNudge() {
   const nudge = byId("totp-nudge");
   nudge.hidden = true;
+  if (passkeyRequired) return;
   if (localStorage.getItem(NUDGE_DISMISSED_KEY) === "1") return;
   try {
     const status = await api("/account/totp");
@@ -205,6 +220,8 @@ function resetEmailChange() {
 }
 
 function resetAccountSettings() {
+  byId("settings-passkey-codes").hidden = true;
+  byId("settings-passkey-codes-list").replaceChildren();
   resetPasswordChange();
   resetEmailChange();
   resetTotp();
@@ -240,7 +257,7 @@ function renderHistory(attempts, currentAttempt) {
 
     const details = document.createElement("p");
     const labels = [attempt.browser || "브라우저 정보 없음"];
-    if (attempt.emailVerification === "VERIFIED") labels.push("이메일 인증 완료");
+    if (attempt.emailVerification === "VERIFIED") labels.push("추가 인증 완료");
     if (attempt.attemptId === currentAttempt?.attemptId) labels.push("현재 세션");
     details.textContent = labels.join(" · ");
     row.append(time, outcome, details);
@@ -347,11 +364,12 @@ async function run(action, fallback, messages = {}) {
     await action();
   } catch (error) {
     const expected = error instanceof ApiError;
-    if (expected && error.status === 401 && ["mfa", "done", "account-settings"].includes(currentScreen)) {
+    if (expected && error.status === 401
+      && ["mfa", "passkey", "passkey-setup", "done", "account-settings"].includes(currentScreen)) {
       showScreen("login");
       showNotice("로그인 세션이 만료됐어요. 다시 로그인해 주세요.", "error");
     } else {
-      const message = expected ? messages[error.status] || error.message || fallback : fallback;
+      const message = expected ? messages[error.status] || error.message || fallback : error.userMessage || fallback;
       showNotice(message, "error");
     }
   } finally {
@@ -360,6 +378,242 @@ async function run(action, fallback, messages = {}) {
     busy = false;
   }
 }
+
+// --- Passkeys (WebAuthn). The browser asks Windows Hello for the PIN; the server sees only signatures. ---
+
+function fromBase64Url(value) {
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
+  return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0)).buffer;
+}
+
+function toBase64Url(buffer) {
+  let binary = "";
+  for (const byte of new Uint8Array(buffer)) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+class PasskeyError extends Error {
+  constructor(userMessage) {
+    super(userMessage);
+    this.userMessage = userMessage;
+  }
+}
+
+function passkeyFailure(error, creating) {
+  if (error instanceof ApiError || error instanceof PasskeyError) return error;
+  if (error?.name === "NotAllowedError") {
+    return new PasskeyError(creating
+      ? "Windows Hello 확인이 취소되었거나 시간이 지났어요. 다시 눌러 PIN을 입력해 주세요."
+      : "Windows Hello 확인이 취소됐거나, 이 노트북에 이 계정의 패스키가 없어요. "
+        + "다시 눌러 PIN을 입력하거나, 다른 노트북이라면 아래 복구 코드를 써 주세요.");
+  }
+  if (creating && error?.name === "InvalidStateError") {
+    return new PasskeyError("이 노트북에는 이미 이 계정의 패스키가 있어요.");
+  }
+  if (error?.name === "SecurityError") {
+    return new PasskeyError("이 주소에서는 패스키를 쓸 수 없어요. http://localhost:8080 으로 접속해 주세요.");
+  }
+  return new PasskeyError("패스키를 처리하지 못했어요. Windows Hello PIN이 설정되어 있는지 확인해 주세요.");
+}
+
+async function requirePlatformAuthenticator() {
+  const available = window.PublicKeyCredential
+    && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false);
+  if (!available) {
+    throw new PasskeyError(
+      "이 노트북에서 Windows Hello를 쓸 수 없어요. 설정 › 계정 › 로그인 옵션에서 PIN을 먼저 설정해 주세요.");
+  }
+}
+
+async function createPasskey() {
+  await requirePlatformAuthenticator();
+  const options = await post("/passkey/register/options");
+  options.challenge = fromBase64Url(options.challenge);
+  options.user.id = fromBase64Url(options.user.id);
+  options.excludeCredentials = (options.excludeCredentials || [])
+    .map((credential) => ({ ...credential, id: fromBase64Url(credential.id) }));
+  let credential;
+  try {
+    credential = await navigator.credentials.create({ publicKey: options });
+  } catch (error) {
+    throw passkeyFailure(error, true);
+  }
+  const label = `Windows Hello · ${new Date().toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" })}`;
+  return post("/passkey/register", {
+    publicKey: {
+      label,
+      credential: {
+        id: credential.id,
+        rawId: toBase64Url(credential.rawId),
+        response: {
+          attestationObject: toBase64Url(credential.response.attestationObject),
+          clientDataJSON: toBase64Url(credential.response.clientDataJSON),
+          transports: credential.response.getTransports ? credential.response.getTransports() : [],
+        },
+        type: credential.type,
+        clientExtensionResults: credential.getClientExtensionResults(),
+        authenticatorAttachment: credential.authenticatorAttachment,
+      },
+    },
+  });
+}
+
+async function usePasskey() {
+  const options = await post("/passkey/options");
+  options.challenge = fromBase64Url(options.challenge);
+  options.allowCredentials = (options.allowCredentials || [])
+    .map((credential) => ({ ...credential, id: fromBase64Url(credential.id) }));
+  let credential;
+  try {
+    credential = await navigator.credentials.get({ publicKey: options });
+  } catch (error) {
+    throw passkeyFailure(error, false);
+  }
+  const { response } = credential;
+  return post("/passkey/verify", {
+    id: credential.id,
+    rawId: toBase64Url(credential.rawId),
+    response: {
+      authenticatorData: toBase64Url(response.authenticatorData),
+      clientDataJSON: toBase64Url(response.clientDataJSON),
+      signature: toBase64Url(response.signature),
+      userHandle: response.userHandle ? toBase64Url(response.userHandle) : null,
+    },
+    type: credential.type,
+    clientExtensionResults: credential.getClientExtensionResults(),
+    authenticatorAttachment: credential.authenticatorAttachment,
+  });
+}
+
+function showCodes(listId, codes) {
+  byId(listId).replaceChildren(...codes.map((code) => {
+    const item = document.createElement("li");
+    item.textContent = code;
+    return item;
+  }));
+}
+
+async function loadPasskeys() {
+  byId("passkey-status").textContent = "패스키 목록을 불러오는 중이에요.";
+  try {
+    const result = await fetch("/api/account/passkeys", { cache: "no-store", credentials: "same-origin" });
+    if (!result.ok) throw new ApiError(result.status, null);
+    const status = await result.json();
+    const items = status.passkeys.map((passkey) => {
+      const item = document.createElement("li");
+      const name = document.createElement("span");
+      name.textContent = passkey.label;
+      const when = document.createElement("small");
+      when.textContent = passkey.lastUsedAt
+        ? `마지막 사용 ${dateFormat.format(new Date(passkey.lastUsedAt))}`
+        : `등록 ${dateFormat.format(new Date(passkey.createdAt))}`;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "text-button";
+      remove.textContent = "삭제";
+      remove.disabled = status.passkeys.length <= 1;
+      remove.title = remove.disabled ? "마지막 패스키는 삭제할 수 없어요." : "";
+      remove.addEventListener("click", () => deletePasskey(passkey));
+      item.append(name, when, remove);
+      return item;
+    });
+    byId("passkey-list").replaceChildren(...items);
+    byId("passkey-status").textContent =
+      `등록한 패스키 ${items.length}개 · 남은 복구 코드 ${status.recoveryCodesLeft}개. 로그인할 때마다 패스키가 필요해요.`;
+  } catch {
+    byId("passkey-status").textContent = "패스키 목록을 불러오지 못했어요. 계정 보안 화면을 다시 열어 주세요.";
+  }
+}
+
+function deletePasskey(passkey) {
+  if (!confirm(`'${passkey.label}' 패스키를 삭제할까요? 다른 기기의 로그인도 모두 끝나요.`)) return;
+  run(async () => {
+    const csrf = await api("/csrf");
+    const response = await fetch("/api/account/passkeys/delete", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { [csrf.headerName]: csrf.token, "Content-Type": "application/json" },
+      body: JSON.stringify({ id: passkey.id }),
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) throw new ApiError(response.status, payload);
+    finishAccountChange(memberEmail, "패스키를 삭제했어요. 다시 로그인해 주세요.");
+  }, "패스키를 삭제하지 못했어요.");
+}
+
+async function postAccount(path) {
+  const csrf = await api("/csrf");
+  const response = await fetch("/api/account" + path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { [csrf.headerName]: csrf.token },
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(response.status, payload);
+  return payload;
+}
+
+byId("passkey-verify").addEventListener("click", () => {
+  run(async () => {
+    const result = await usePasskey();
+    if (result?.status !== "AUTHENTICATED") throw new Error("Unexpected passkey response");
+    showScreen("done", { email: pendingEmail });
+  }, "패스키를 확인하지 못했어요. 다시 시도해 주세요.", {
+    429: "인증 시도 횟수를 초과했어요. 잠시 후 다시 시도해 주세요.",
+  });
+});
+
+byId("passkey-recovery-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const code = byId("passkey-recovery-code").value.trim();
+  run(async () => {
+    const result = await post("/passkey/recovery", { code });
+    if (result?.status !== "PASSKEY_SETUP_REQUIRED") throw new Error("Unexpected recovery response");
+    showScreen("passkey-setup");
+    showNotice("복구 코드가 확인됐어요. 이 노트북에 새 패스키를 등록해 주세요.");
+  }, "복구 코드를 확인하지 못했어요.", {
+    429: "인증 시도 횟수를 초과했어요. 잠시 후 다시 시도해 주세요.",
+  });
+});
+
+byId("passkey-register").addEventListener("click", () => {
+  run(async () => {
+    const result = await createPasskey();
+    if (result?.status !== "AUTHENTICATED") throw new Error("Unexpected registration response");
+    showCodes("passkey-codes-list", result.recoveryCodes || []);
+    byId("passkey-setup-step").hidden = true;
+    byId("passkey-setup-logout").hidden = true;
+    byId("passkey-codes").hidden = false;
+    byId("passkey-codes-done").focus();
+    showNotice("패스키를 등록하고 로그인했어요. 복구 코드를 보관해 주세요.");
+  }, "패스키를 등록하지 못했어요. 다시 시도해 주세요.");
+});
+
+byId("passkey-codes-done").addEventListener("click", () => showScreen("done", { email: pendingEmail }));
+
+byId("add-passkey").addEventListener("click", () => {
+  run(async () => {
+    const result = await createPasskey();
+    if (result?.status !== "AUTHENTICATED") throw new Error("Unexpected registration response");
+    if (result.recoveryCodes?.length) {
+      showCodes("settings-passkey-codes-list", result.recoveryCodes);
+      byId("settings-passkey-codes").hidden = false;
+    }
+    await loadPasskeys();
+    showNotice("패스키를 추가했어요.");
+  }, "패스키를 추가하지 못했어요.");
+});
+
+byId("new-passkey-codes").addEventListener("click", () => {
+  if (!confirm("복구 코드를 새로 발급할까요? 지금 가진 코드는 모두 쓸 수 없게 돼요.")) return;
+  run(async () => {
+    const result = await postAccount("/passkeys/recovery-codes");
+    showCodes("settings-passkey-codes-list", result.recoveryCodes || []);
+    byId("settings-passkey-codes").hidden = false;
+    await loadPasskeys();
+    showNotice("새 복구 코드를 발급했어요. 안전한 곳에 적어 두세요.");
+  }, "복구 코드를 발급하지 못했어요.");
+});
 
 for (const button of tabs) {
   button.addEventListener("click", () => {
@@ -373,6 +627,8 @@ historyRefresh.addEventListener("click", () => {
 
 byId("open-account-settings").addEventListener("click", () => {
   showScreen("account-settings");
+  byId("totp-tab").hidden = passkeyRequired;
+  if (passkeyRequired) loadPasskeys();
   loadTotpStatus();
 });
 
@@ -586,7 +842,11 @@ byId("login-form").addEventListener("submit", (event) => {
   run(async () => {
     const result = await post("/login", fields, true);
     byId("login-password").value = "";
-    if (result?.status === "MFA_REQUIRED") showScreen("mfa", { email: fields.email, method: result.method });
+    if (result?.status === "MFA_REQUIRED") {
+      passkeyRequired = result.method === "PASSKEY" || Boolean(result.passkeySetupRequired);
+      if (result.method === "PASSKEY") showScreen("passkey", { email: fields.email });
+      else showScreen("mfa", { email: fields.email, method: result.method, passkeySetup: result.passkeySetupRequired });
+    }
     else if (result?.status === "AUTHENTICATED") showScreen("done", { email: fields.email });
     else throw new Error("Unexpected login response");
   }, "로그인 요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요.", {
@@ -610,8 +870,9 @@ byId("mfa-form").addEventListener("submit", (event) => {
   const totp = mfaMethod === "TOTP";
   run(async () => {
     const result = await post(totp ? "/totp/verify" : "/email/verify", { code });
-    if (result?.status !== "AUTHENTICATED") throw new Error("Unexpected verification response");
-    showScreen("done", { email: pendingEmail });
+    if (result?.status === "PASSKEY_SETUP_REQUIRED") showScreen("passkey-setup");
+    else if (result?.status === "AUTHENTICATED") showScreen("done", { email: pendingEmail });
+    else throw new Error("Unexpected verification response");
   }, totp
     ? "인증 앱 확인을 완료하지 못했어요. 코드를 확인해 주세요."
     : "이메일 인증을 완료하지 못했어요. 인증번호를 확인해 주세요.");
@@ -631,9 +892,16 @@ for (const button of document.querySelectorAll("[data-logout]")) {
 async function restoreSession() {
   try {
     const result = await api("/status");
+    passkeyRequired = Boolean(result?.passkeyRequired);
     if (result?.status === "AUTHENTICATED") showScreen("done", { email: result.email, focus: false });
-    else if (result?.status === "MFA_REQUIRED") {
-      showScreen("mfa", { email: result.email, focus: false, method: result.method });
+    else if (result?.status === "PASSKEY_SETUP_REQUIRED") {
+      showScreen("passkey-setup", { email: result.email, focus: false });
+    } else if (result?.status === "MFA_REQUIRED" && result.method === "PASSKEY") {
+      showScreen("passkey", { email: result.email, focus: false });
+    } else if (result?.status === "MFA_REQUIRED") {
+      showScreen("mfa", {
+        email: result.email, focus: false, method: result.method, passkeySetup: result.passkeySetupRequired,
+      });
     }
     else showScreen("login", { focus: false });
   } catch (error) {

@@ -1,6 +1,7 @@
 package com.example.login_detection.controller;
 
 import com.example.login_detection.service.EmailVerificationService;
+import com.example.login_detection.service.PasskeyService;
 import com.example.login_detection.service.TotpService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -24,13 +25,16 @@ public class TotpLoginController {
     private final TotpService totpService;
     private final EmailVerificationService loginVerification;
     private final PendingLogin pendingLogin;
+    private final PasskeyService passkeyService;
 
     public TotpLoginController(
-            TotpService totpService, EmailVerificationService loginVerification, PendingLogin pendingLogin
+            TotpService totpService, EmailVerificationService loginVerification, PendingLogin pendingLogin,
+            PasskeyService passkeyService
     ) {
         this.totpService = totpService;
         this.loginVerification = loginVerification;
         this.pendingLogin = pendingLogin;
+        this.passkeyService = passkeyService;
     }
 
     @PostMapping("/verify")
@@ -40,6 +44,9 @@ public class TotpLoginController {
     ) {
         HttpSession session = pendingLogin.requirePendingSession(authentication, request);
         Long accountId = PendingLogin.accountId(authentication);
+        if (passkeyService.isRequired() && passkeyService.hasPasskey(accountId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "이 계정은 패스키로 확인해야 합니다.");
+        }
         if (!totpService.isEnabled(accountId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "이 계정은 이메일로 추가 인증해야 합니다.");
         }
@@ -48,9 +55,16 @@ public class TotpLoginController {
             Long attemptId = pendingLogin.requireAttemptId(session);
             totpService.verifyForLogin(accountId, body.code());
             loginVerification.markLoginVerified(authentication.getName(), attemptId);
-            pendingLogin.complete(authentication, attemptId, request, response);
+            if (passkeyService.isRequired()) {
+                pendingLogin.requirePasskeySetup(authentication, request, response);
+            } else {
+                pendingLogin.complete(authentication, attemptId, request, response);
+            }
         }
 
+        if (passkeyService.isRequired()) {
+            return Map.of("status", "PASSKEY_SETUP_REQUIRED", "message", "확인되었습니다. 이 노트북에 패스키를 등록하세요.");
+        }
         return Map.of("status", "AUTHENTICATED", "message", "인증 앱 확인 및 로그인이 완료되었습니다.");
     }
 
