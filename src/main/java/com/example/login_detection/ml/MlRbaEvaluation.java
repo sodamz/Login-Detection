@@ -81,6 +81,7 @@ public final class MlRbaEvaluation {
         var results = new Replay().run(Path.of(args[0]));
         results.print();
         evaluateV10(results.samples, args.length == 2 ? Path.of(args[1]) : null);
+        IsolationForestCombination.evaluate(results.samples);
     }
 
     /** Small open-addressing set of string hashes; most accounts see only a few values. */
@@ -155,7 +156,7 @@ public final class MlRbaEvaluation {
     }
 
     /** A successful login with history, kept for the time split: rules+network verdict without ML, V8 score, V10 row. */
-    record Sample(long at, long user, Group group, boolean allowedWithoutMl, double v8, double[] v10) {
+    record Sample(long at, long user, Group group, boolean allowedWithoutMl, double v8, double[] v10, double iforest) {
         int fold() {
             return (int) Math.floorMod(user * 0x9E3779B97F4A7C15L >>> 33, (long) FOLDS);
         }
@@ -814,7 +815,7 @@ public final class MlRbaEvaluation {
                 var row = RbaLoginRiskModel.vector(features, verdict.otherAccounts(), verdict.newCountry());
                 if (row.isPresent()) {
                     results.samples.add(new Sample(at, user, group, verdict.allowedWithoutMl(),
-                            scored(verdict.v8()), row.get()));
+                            scored(verdict.v8()), row.get(), scored(scorer.assess(features))));
                 }
             }
             if (results.deployedVersion == null) results.deployedVersion = verdict.ml().modelVersion();
