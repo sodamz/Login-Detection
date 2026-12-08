@@ -275,8 +275,9 @@ function deviceHeaders() {
   return headers;
 }
 
+// Paths starting with /api/ are used as they are; others are under /api/auth.
 async function api(path, options = {}) {
-  const response = await fetch("/api/auth" + path, {
+  const response = await fetch(path.startsWith("/api/") ? path : "/api/auth" + path, {
     cache: "no-store",
     credentials: "same-origin",
     ...options,
@@ -299,7 +300,18 @@ async function post(path, data, isForm = false) {
       body = JSON.stringify(data);
     }
   }
-  return api(path, { method: "POST", headers, body });
+  try {
+    return await api(path, { method: "POST", headers, body });
+  } catch (error) {
+    // 428: a sensitive change on an account with a passkey, and this session has not used it in the last
+    // ten minutes. Ask Windows Hello once, then send the same request again.
+    if (!(error instanceof ApiError) || error.status !== 428 || path.startsWith("/api/account/passkeys/confirm")) {
+      throw error;
+    }
+    showNotice("계정 보안을 위해 Windows Hello로 한 번 더 확인할게요.");
+    await usePasskey("/api/account/passkeys/confirm/options", "/api/account/passkeys/confirm");
+    return post(path, data, isForm);
+  }
 }
 
 async function run(action, fallback, messages = {}) {
@@ -354,8 +366,11 @@ function passkeyFailure(error, creating) {
   if (error?.name === "NotAllowedError") {
     return new PasskeyError(creating
       ? "Windows Hello 확인이 취소되었거나 시간이 지났어요. 다시 눌러 PIN을 입력해 주세요."
-      : "Windows Hello 확인이 취소됐거나, 이 노트북에 이 계정의 패스키가 없어요. "
-        + "다시 눌러 PIN을 입력하거나, 다른 노트북이라면 아래 복구 코드를 써 주세요.");
+      : currentScreen === "passkey"
+        ? "Windows Hello 확인이 취소됐거나, 이 노트북에 이 계정의 패스키가 없어요. "
+          + "다시 눌러 PIN을 입력하거나, 다른 노트북이라면 아래 복구 코드를 써 주세요."
+        : "Windows Hello 확인이 취소됐거나, 이 노트북에 이 계정의 패스키가 없어요. "
+          + "계정 보안 변경은 패스키로 확인해야 할 수 있어요.");
   }
   if (creating && error?.name === "InvalidStateError") {
     return new PasskeyError("이 노트북에는 이미 이 계정의 패스키가 있어요.");
@@ -408,8 +423,8 @@ async function createPasskey(code) {
   });
 }
 
-async function usePasskey() {
-  const options = await post("/passkey/options");
+async function usePasskey(optionsPath = "/passkey/options", verifyPath = "/passkey/verify") {
+  const options = await post(optionsPath);
   options.challenge = fromBase64Url(options.challenge);
   options.allowCredentials = (options.allowCredentials || [])
     .map((credential) => ({ ...credential, id: fromBase64Url(credential.id) }));
@@ -420,7 +435,7 @@ async function usePasskey() {
     throw passkeyFailure(error, false);
   }
   const { response } = credential;
-  return post("/passkey/verify", {
+  return post(verifyPath, {
     id: credential.id,
     rawId: toBase64Url(credential.rawId),
     response: {
@@ -481,29 +496,13 @@ async function loadPasskeys() {
 function deletePasskey(passkey) {
   if (!confirm(`'${passkey.label}' 패스키를 삭제할까요? 다른 기기의 로그인도 모두 끝나요.`)) return;
   run(async () => {
-    const csrf = await api("/csrf");
-    const response = await fetch("/api/account/passkeys/delete", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { [csrf.headerName]: csrf.token, "Content-Type": "application/json" },
-      body: JSON.stringify({ id: passkey.id }),
-    });
-    const payload = await response.json().catch(() => null);
-    if (!response.ok) throw new ApiError(response.status, payload);
+    await post("/api/account/passkeys/delete", { id: passkey.id });
     finishAccountChange(memberEmail, "패스키를 삭제했어요. 다시 로그인해 주세요.");
   }, "패스키를 삭제하지 못했어요.");
 }
 
-async function postAccount(path) {
-  const csrf = await api("/csrf");
-  const response = await fetch("/api/account" + path, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { [csrf.headerName]: csrf.token },
-  });
-  const payload = await response.json().catch(() => null);
-  if (!response.ok) throw new ApiError(response.status, payload);
-  return payload;
+function postAccount(path) {
+  return post("/api/account" + path);
 }
 
 byId("passkey-verify").addEventListener("click", () => {

@@ -60,6 +60,9 @@ import java.util.Set;
 public class PasskeyService {
     static final String LOGIN_OPTIONS = "PASSKEY_LOGIN_OPTIONS";
     static final String REGISTRATION_OPTIONS = "PASSKEY_REGISTRATION_OPTIONS";
+    static final String CONFIRMED_AT = "PASSKEY_CONFIRMED_AT";
+    /** How long a passkey check in this session covers sensitive account changes. */
+    static final Duration CONFIRMATION_WINDOW = Duration.ofMinutes(10);
     private static final int MAX_FAILURES = 5;
     private static final Duration FAILURE_WINDOW = Duration.ofMinutes(15);
 
@@ -258,6 +261,27 @@ public class PasskeyService {
             fail(accountId, "복구 코드가 올바르지 않거나 이미 사용되었습니다.");
         }
         clearFailures(accountId);
+    }
+
+    /** Records that this session just used or created a passkey with the PIN check. */
+    public void markConfirmed(HttpSession session) {
+        session.setAttribute(CONFIRMED_AT, clock.instant());
+    }
+
+    /**
+     * Sensitive account changes on an account with a passkey need a passkey check in this session within the last
+     * ten minutes. A session that got in with the password alone (the risk checks saw nothing unusual) therefore
+     * cannot change the password or email, remove passkeys or take new recovery codes. Answers 428 otherwise.
+     */
+    public void requireRecentConfirmation(Long accountId, HttpSession session) {
+        if (!hasPasskey(accountId)) {
+            return;
+        }
+        Object confirmedAt = session == null ? null : session.getAttribute(CONFIRMED_AT);
+        if (confirmedAt instanceof Instant at && clock.instant().isBefore(at.plus(CONFIRMATION_WINDOW))) {
+            return;
+        }
+        throw error(HttpStatus.PRECONDITION_REQUIRED, "계정 보안을 위해 패스키(Windows Hello)로 한 번 더 확인해 주세요.");
     }
 
     /** Removes one passkey; the last one stays, so the account can still sign in. */
