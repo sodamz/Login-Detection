@@ -5,7 +5,7 @@ import java.util.Arrays;
 /** Regularized logistic model for labeled login observations with optional additional features. */
 public final class LabeledLoginRiskModel {
     private static final int INPUT_WIDTH = 7;
-    private static final int MAX_INPUT_WIDTH = 11;
+    private static final int MAX_INPUT_WIDTH = 12;
     private static final int FEATURE_COUNT = 9;
     private static final int MAX_ITERATIONS = 1000;
     private static final double L2 = .02;
@@ -32,7 +32,7 @@ public final class LabeledLoginRiskModel {
 
         int width = rows[0] == null ? 0 : rows[0].length;
         if (width < INPUT_WIDTH || width > MAX_INPUT_WIDTH) {
-            throw new IllegalArgumentException("Expected seven to eleven complete login features");
+            throw new IllegalArgumentException("Expected seven to twelve complete login features");
         }
         int featureCount = FEATURE_COUNT + (width - INPUT_WIDTH);
         double[][] features = new double[rows.length][];

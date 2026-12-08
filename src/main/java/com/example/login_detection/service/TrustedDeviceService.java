@@ -79,7 +79,10 @@ public class TrustedDeviceService {
             Long enrollmentAge = ageAt(enrolledAt, attemptedAt);
             Long lastMfaAge = enrolledAt != null && lastMfaAt != null && lastMfaAt.isBefore(enrolledAt)
                     ? null : ageAt(lastMfaAt, attemptedAt);
-            return new TrustedDeviceSnapshot(device.getId(), enrollmentAge, lastMfaAge);
+            var enrolled = new DeviceFingerprint(device.getFingerprintBrowser(), device.getFingerprintOs(),
+                    device.getFingerprintScreen(), device.getFingerprintTimeZone(), device.getFingerprintLanguage());
+            Integer mismatches = DeviceFingerprint.from(request).mismatchesFrom(enrolled);
+            return new TrustedDeviceSnapshot(device.getId(), enrollmentAge, lastMfaAge, mismatches);
         } catch (DataAccessException | TransactionException failure) {
             log.warn("기기 신뢰 상태를 확인할 수 없습니다.");
             return null;
@@ -99,6 +102,7 @@ public class TrustedDeviceService {
         String previous = readToken(request);
         String newDigest = digest(token);
         Instant verifiedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        DeviceFingerprint fingerprint = DeviceFingerprint.from(request);
 
         Long deviceId;
         try {
@@ -112,11 +116,11 @@ public class TrustedDeviceService {
                     );
                     if (current.isPresent()) {
                         var device = current.get();
-                        device.renew(newDigest, expiry, verifiedAt);
+                        device.renew(newDigest, expiry, verifiedAt, fingerprint);
                         return device.getId();
                     }
                 }
-                return repository.save(new TrustedDevice(normalizedEmail, newDigest, expiry, verifiedAt)).getId();
+                return repository.save(new TrustedDevice(normalizedEmail, newDigest, expiry, verifiedAt, fingerprint)).getId();
             });
         } catch (DataAccessException | TransactionException failure) {
             log.warn("기기 신뢰 정보를 저장할 수 없습니다.");
@@ -187,6 +191,9 @@ public class TrustedDeviceService {
         }
     }
 
-    record TrustedDeviceSnapshot(Long id, Long enrollmentAgeSeconds, Long lastMfaAgeSeconds) {
+    /** fingerprintMismatches is null when the device has no recorded baseline. */
+    record TrustedDeviceSnapshot(
+            Long id, Long enrollmentAgeSeconds, Long lastMfaAgeSeconds, Integer fingerprintMismatches
+    ) {
     }
 }

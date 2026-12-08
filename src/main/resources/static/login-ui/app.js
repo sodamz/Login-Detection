@@ -208,11 +208,29 @@ class ApiError extends Error {
   }
 }
 
+// Coarse browser characteristics. The server compares them with those at the trusted device's last
+// email verification and asks for an email code again when they differ.
+function deviceHeaders() {
+  const headers = {};
+  if (window.screen?.width && window.screen?.height) {
+    headers["X-Device-Screen"] = `${window.screen.width}x${window.screen.height}`;
+  }
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (zone) headers["X-Device-Timezone"] = zone;
+  } catch {
+    // Older browsers without time zone support send no time zone.
+  }
+  if (navigator.language) headers["X-Device-Language"] = navigator.language;
+  return headers;
+}
+
 async function api(path, options = {}) {
   const response = await fetch("/api/auth" + path, {
     cache: "no-store",
     credentials: "same-origin",
     ...options,
+    headers: { ...deviceHeaders(), ...options.headers },
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(response.status, payload);

@@ -51,7 +51,7 @@ public class DetectionResultService {
     ) {
         var features = detection.features();
         RuleDetectionResponse result =
-                ruleDetectionService.evaluate(features);
+                ruleDetectionService.evaluate(features, detection.deviceFingerprintMismatches());
 
         Long otherAccounts = detection.otherAccountsFailedSameIp();
         Long otpFailures = otherAccounts == null ? null
