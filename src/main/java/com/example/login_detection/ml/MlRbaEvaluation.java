@@ -538,8 +538,8 @@ public final class MlRbaEvaluation {
             System.out.printf(Locale.ROOT, "  TARGETED on accounts where typing applies: %5.1f%% / %5.1f%%%n",
                     typedShare(Attacker.TARGETED, true), typedShare(Attacker.TARGETED, false));
             System.out.printf(Locale.ROOT, "  TARGETED, just learned, by account age: fewer than %d confirmed logins "
-                    + "%5.1f%% (n=%d), older %5.1f%% (n=%d)%n", YoungAccountPolicy.CONFIRMED_LOGINS,
-                    pct(byAge[1], byAge[0]), byAge[0], pct(byAge[3], byAge[2]), byAge[2]);
+                    + "%5.1f%% (%d of %d), older %5.1f%% (%d of %d)%n", YoungAccountPolicy.CONFIRMED_LOGINS,
+                    pct(byAge[1], byAge[0]), byAge[1], byAge[0], pct(byAge[3], byAge[2]), byAge[3], byAge[2]);
             printOptions();
         }
 
