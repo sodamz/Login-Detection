@@ -40,6 +40,18 @@ public class RuleDetectionService {
             LoginFeaturesResponse features,
             Integer fingerprintMismatches
     ) {
+        return evaluate(features, fingerprintMismatches, null);
+    }
+
+    /**
+     * mlStepUp is the behaviour model's verdict from MlStepUpPolicy (null when not consulted). Like a fingerprint
+     * mismatch, it only turns an otherwise allowed login into an email step-up.
+     */
+    public RuleDetectionResponse evaluate(
+            LoginFeaturesResponse features,
+            Integer fingerprintMismatches,
+            Boolean mlStepUp
+    ) {
         int score = 0;
         List<String> reasons = new ArrayList<>();
 
@@ -86,6 +98,11 @@ public class RuleDetectionService {
             reasons.add("신뢰 기기의 브라우저 특징이 마지막 이메일 인증 때와 " + fingerprintMismatches + "개 다릅니다.");
         }
 
+        boolean mlRisk = Boolean.TRUE.equals(mlStepUp);
+        if (mlRisk) {
+            reasons.add("ML 행동 분석 점수가 추가 인증 기준 이상입니다.");
+        }
+
         String riskLevel;
         String recommendedAction;
 
@@ -98,7 +115,7 @@ public class RuleDetectionService {
         } else if (insufficientData) {
             riskLevel = "INSUFFICIENT_DATA";
             recommendedAction = "REQUIRE_ADDITIONAL_AUTH";
-        } else if (untrustedDevice || fingerprintChanged) {
+        } else if (untrustedDevice || fingerprintChanged || mlRisk) {
             riskLevel = "SUSPICIOUS";
             recommendedAction = "REQUIRE_ADDITIONAL_AUTH";
         } else {
@@ -112,8 +129,7 @@ public class RuleDetectionService {
 
         return new RuleDetectionResponse(
                 features.attemptId(),
-                features.trustedDevice() == null ? "rules-v1"
-                        : fingerprintMismatches == null ? "rules-v2" : "rules-v3",
+                ruleVersion(features, fingerprintMismatches, mlStepUp),
                 score,
                 riskLevel,
                 insufficientData,
@@ -121,5 +137,13 @@ public class RuleDetectionService {
                 List.copyOf(reasons),
                 features
         );
+    }
+
+    private static String ruleVersion(
+            LoginFeaturesResponse features, Integer fingerprintMismatches, Boolean mlStepUp
+    ) {
+        if (features.trustedDevice() == null) return "rules-v1";
+        if (mlStepUp != null) return "rules-v4";
+        return fingerprintMismatches == null ? "rules-v2" : "rules-v3";
     }
 }

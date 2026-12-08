@@ -20,8 +20,8 @@ public class LoginMlScorer {
     private static final String BEHAVIOR_MODEL_VERSION = "iforest-v4-account-behavior";
     private static final String LABELED_MODEL_VERSION = "logistic-v5-account-behavior";
     private static final String CROSS_ACCOUNT_MODEL_VERSION = "logistic-v7-cross-account";
-    private static final String OTP_FAILURE_MODEL_VERSION = "logistic-v8-email-failures";
-    private static final String TRUSTED_DEVICE_AGE_MODEL_VERSION = "logistic-v9-trusted-device-age";
+    static final String OTP_FAILURE_MODEL_VERSION = "logistic-v8-email-failures";
+    static final String TRUSTED_DEVICE_AGE_MODEL_VERSION = "logistic-v9-trusted-device-age";
 
     public enum Status {
         SCORED, INSUFFICIENT_DATA, MODEL_UNAVAILABLE, SCORING_ERROR

@@ -54,7 +54,7 @@ public final class MlDeviceConsistencyComparison {
     }
 
     /** One login. Untrusted or history-less logins have no age example and no fingerprint comparison. */
-    private record Case(OtpCase otp, Row row, Example age, int mismatches, boolean planted, boolean emailAccess) {
+    record Case(OtpCase otp, Row row, Example age, int mismatches, boolean planted, boolean emailAccess) {
         boolean trustedComplete() {
             return age != null;
         }
@@ -199,7 +199,7 @@ public final class MlDeviceConsistencyComparison {
         return extended;
     }
 
-    private static double[] v9Vector(Example example) {
+    static double[] v9Vector(Example example) {
         return MlTrustedDeviceAgeComparison.vector(example.otp().v8Vector(example.row()),
                 example.enrollment(), example.lastMfa());
     }
@@ -221,7 +221,7 @@ public final class MlDeviceConsistencyComparison {
         return new int[] {0, 0};
     }
 
-    private static List<Case> evaluationCases(List<Row> rows, Profile profile, SplittableRandom seeds) {
+    static List<Case> evaluationCases(List<Row> rows, Profile profile, SplittableRandom seeds) {
         var otp = MlOtpFailureComparison.evaluationCases(rows, profile.age.otp, seeds.split());
         var ageRandom = new SplittableRandom(seeds.nextLong());
         var deviceRandom = new SplittableRandom(seeds.nextLong());

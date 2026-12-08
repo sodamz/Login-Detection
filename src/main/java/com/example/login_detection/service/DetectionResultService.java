@@ -3,6 +3,7 @@ package com.example.login_detection.service;
 import com.example.login_detection.dto.RuleDetectionResponse;
 import com.example.login_detection.entity.DetectionResult;
 import com.example.login_detection.ml.LoginMlScorer;
+import com.example.login_detection.ml.MlStepUpPolicy;
 import com.example.login_detection.repository.DetectionResultRepository;
 import com.example.login_detection.service.LoginFeatureService.DetectionFeatures;
 import org.springframework.stereotype.Service;
@@ -17,19 +18,22 @@ public class DetectionResultService {
     private final LoginMlScorer loginMlScorer;
     private final DetectionResultRepository detectionResultRepository;
     private final LoginEmailFailureHistory loginEmailFailureHistory;
+    private final MlStepUpPolicy mlStepUpPolicy;
 
     public DetectionResultService(
             LoginFeatureService loginFeatureService,
             RuleDetectionService ruleDetectionService,
             LoginMlScorer loginMlScorer,
             DetectionResultRepository detectionResultRepository,
-            LoginEmailFailureHistory loginEmailFailureHistory
+            LoginEmailFailureHistory loginEmailFailureHistory,
+            MlStepUpPolicy mlStepUpPolicy
     ) {
         this.loginFeatureService = loginFeatureService;
         this.ruleDetectionService = ruleDetectionService;
         this.loginMlScorer = loginMlScorer;
         this.detectionResultRepository = detectionResultRepository;
         this.loginEmailFailureHistory = loginEmailFailureHistory;
+        this.mlStepUpPolicy = mlStepUpPolicy;
     }
 
     // 기존 수동 저장 API에서 사용
@@ -50,9 +54,6 @@ public class DetectionResultService {
             DetectionFeatures detection
     ) {
         var features = detection.features();
-        RuleDetectionResponse result =
-                ruleDetectionService.evaluate(features, detection.deviceFingerprintMismatches());
-
         Long otherAccounts = detection.otherAccountsFailedSameIp();
         Long otpFailures = otherAccounts == null ? null
                 : loginEmailFailureHistory.countBefore(email, features.attemptedAt());
@@ -61,6 +62,8 @@ public class DetectionResultService {
         LoginMlScorer.Assessment ml = loginMlScorer.assess(features);
         LoginMlScorer.Assessment behaviorMl =
                 loginMlScorer.assessBehavior(features, otherAccounts, otpFailures, enrollmentAge, lastMfaAge);
+        RuleDetectionResponse result = ruleDetectionService.evaluate(
+                features, detection.deviceFingerprintMismatches(), mlStepUpPolicy.requiresStepUp(behaviorMl));
 
         DetectionResult saved =
                 detectionResultRepository.saveAndFlush(

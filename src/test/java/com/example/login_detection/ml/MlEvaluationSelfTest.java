@@ -1,12 +1,20 @@
 package com.example.login_detection.ml;
 
+import org.junit.jupiter.api.Test;
+
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import static com.example.login_detection.ml.MlTrainingEvaluation.*;
 
-/** Run main directly. No Spring context, JUnit, DB or mail required. */
+/** Runs under mvn test, or run main directly. No Spring context, DB or mail required. */
 public final class MlEvaluationSelfTest {
     private static int checks;
+
+    @Test
+    void allChecksPass() {
+        checks = 0;
+        main(new String[0]);
+    }
     public static void main(String[] args) {
         var rows = List.of(s("a", 1, .9), s("b", 1, .7), s("c", 0, .8), s("d", 0, .2),
                 s("e", 0, null), s("f", 1, null));
