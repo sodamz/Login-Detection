@@ -17,7 +17,8 @@ public interface TrustedDeviceRepository extends JpaRepository<TrustedDevice, Lo
                    device.lastLoginEmailMfaAt AS lastLoginEmailMfaAt,
                    device.fingerprintBrowser AS fingerprintBrowser, device.fingerprintOs AS fingerprintOs,
                    device.fingerprintScreen AS fingerprintScreen, device.fingerprintTimeZone AS fingerprintTimeZone,
-                   device.fingerprintLanguage AS fingerprintLanguage
+                   device.fingerprintLanguage AS fingerprintLanguage,
+                   device.fingerprintKnownValues AS fingerprintKnownValues
             FROM TrustedDevice device
             WHERE device.email = :email AND device.tokenDigest = :digest AND device.expiresAt > :now
             """)
@@ -52,5 +53,7 @@ public interface TrustedDeviceRepository extends JpaRepository<TrustedDevice, Lo
         String getFingerprintTimeZone();
 
         String getFingerprintLanguage();
+
+        String getFingerprintKnownValues();
     }
 }

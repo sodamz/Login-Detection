@@ -9,6 +9,7 @@ import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 import com.example.login_detection.service.DeviceFingerprint;
+import com.example.login_detection.service.KnownDeviceValues;
 
 import java.time.Instant;
 
@@ -54,6 +55,10 @@ public class TrustedDevice {
     @Column(name = "fingerprint_language", length = 35)
     private String fingerprintLanguage;
 
+    // Earlier verified screens, time zones and languages (see KnownDeviceValues).
+    @Column(name = "fingerprint_known_values", length = 400)
+    private String fingerprintKnownValues;
+
     protected TrustedDevice() {
     }
 
@@ -77,6 +82,12 @@ public class TrustedDevice {
         this.tokenDigest = tokenDigest;
         this.expiresAt = expiresAt;
         this.lastLoginEmailMfaAt = verifiedAt;
+        if (fingerprint != null) {
+            var previous = new DeviceFingerprint(fingerprintBrowser, fingerprintOs, fingerprintScreen,
+                    fingerprintTimeZone, fingerprintLanguage);
+            fingerprintKnownValues = KnownDeviceValues.decode(fingerprintKnownValues)
+                    .remember(previous, fingerprint).encode();
+        }
         recordFingerprint(fingerprint);
     }
 

@@ -73,6 +73,27 @@ class MlStepUpPolicyTests {
     }
 
     @Test
+    void singleMismatchNeedsAStepUpOnlyWhenTheScoreIsHighOrMissing() {
+        var gated = new MlStepUpPolicy(true, .5, .6, .2, .3, .1, .15);
+        assertFalse(gated.confirmsSingleMismatch(new Assessment(V9, Status.SCORED, .09)));
+        assertTrue(gated.confirmsSingleMismatch(new Assessment(V9, Status.SCORED, .1)));
+        assertFalse(gated.confirmsSingleMismatch(new Assessment(V8, Status.SCORED, .14)));
+        assertTrue(gated.confirmsSingleMismatch(new Assessment(V9, Status.INSUFFICIENT_DATA, null)), "no evidence");
+        assertTrue(gated.confirmsSingleMismatch(new Assessment("logistic-v7-cross-account", Status.SCORED, .0)));
+        assertNull(new MlStepUpPolicy(false, .5, .6, .2, .3, .1, .15).confirmsSingleMismatch(null));
+
+        var trusted = new LoginFeaturesResponse(1L, LocalDateTime.now(), 0, 86_400L, 10, true, false, false, true);
+        var ordinary = rules.evaluate(trusted, 1, false, 0L, false);
+        assertEquals("ALLOW", ordinary.recommendedAction());
+        assertEquals("rules-v6", ordinary.ruleVersion());
+        assertEquals("REQUIRE_ADDITIONAL_AUTH", rules.evaluate(trusted, 1, false, 0L, true).recommendedAction());
+        assertEquals("REQUIRE_ADDITIONAL_AUTH", rules.evaluate(trusted, 2, false, 0L, false).recommendedAction(),
+                "two differences always step up");
+        assertEquals("REQUIRE_ADDITIONAL_AUTH", rules.evaluate(trusted, 1, false, 0L, null).recommendedAction(),
+                "without the ML verdict every mismatch steps up");
+    }
+
+    @Test
     void mlRiskNeverBlocksOnItsOwn() {
         var features = new LoginFeaturesResponse(1L, LocalDateTime.now(), 4, 30L, 10, true, false, false, true);
         assertEquals("REQUIRE_ADDITIONAL_AUTH", rules.evaluate(features, 0, true).recommendedAction());
@@ -84,7 +105,9 @@ class MlStepUpPolicyTests {
         var deployed = new MlStepUpPolicy(true, Double.parseDouble(MlStepUpPolicy.DEFAULT_V9_CUTOFF),
                 Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_CUTOFF),
                 Double.parseDouble(MlStepUpPolicy.DEFAULT_V9_NOTIFY_CUTOFF),
-                Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_NOTIFY_CUTOFF));
+                Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_NOTIFY_CUTOFF),
+                Double.parseDouble(MlStepUpPolicy.DEFAULT_V9_SINGLE_MISMATCH_CUTOFF),
+                Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_SINGLE_MISMATCH_CUTOFF));
         assertTrue(deployed.requiresStepUp(new Assessment(V9, Status.SCORED, .95)));
         assertFalse(deployed.requiresStepUp(new Assessment(V9, Status.SCORED, .05)));
     }
@@ -106,5 +129,7 @@ class MlStepUpPolicyTests {
         assertEquals(Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_CUTOFF), cutoffs.v8(), 0, rerun);
         assertEquals(Double.parseDouble(MlStepUpPolicy.DEFAULT_V9_NOTIFY_CUTOFF), cutoffs.notifyV9(), 0, rerun);
         assertEquals(Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_NOTIFY_CUTOFF), cutoffs.notifyV8(), 0, rerun);
+        assertEquals(Double.parseDouble(MlStepUpPolicy.DEFAULT_V9_SINGLE_MISMATCH_CUTOFF), cutoffs.mismatchV9(), 0, rerun);
+        assertEquals(Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_SINGLE_MISMATCH_CUTOFF), cutoffs.mismatchV8(), 0, rerun);
     }
 }

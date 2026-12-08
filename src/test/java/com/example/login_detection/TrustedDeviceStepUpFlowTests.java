@@ -45,6 +45,7 @@ class TrustedDeviceStepUpFlowTests {
     private final ObjectMapper json = new ObjectMapper();
     // Like app.js, every request from the simulated browser carries its current characteristics.
     private String timeZone = "Asia/Seoul";
+    private String screen = "1920x1080";
 
     @Autowired
     private MockMvc mvc;
@@ -82,9 +83,18 @@ class TrustedDeviceStepUpFlowTests {
         assertEquals(1, latestAttempt().getDeviceFingerprintMismatches());
 
         // Passing the code makes the new time zone the baseline; the renewed cookie is then allowed directly.
-        Cookie renewed = verifyEmail(travelling);
+        // Like a browser, the verification request carries the device cookie, so the same device is renewed.
+        Cookie renewed = verifyEmail(travelling, EMAIL, device);
         assertNotNull(renewed);
         assertEquals("AUTHENTICATED", login(new MockHttpSession(), renewed, "Europe/Paris"));
+
+        // Back home: Seoul was verified on this device before, so it is still recognised.
+        assertEquals("AUTHENTICATED", login(new MockHttpSession(), renewed, "Asia/Seoul"));
+        assertEquals(0, latestAttempt().getDeviceFingerprintMismatches());
+        // A time zone and a screen never verified here: two differences always need the code.
+        screen = "1280x720";
+        assertEquals("MFA_REQUIRED", login(new MockHttpSession(), renewed, "America/New_York"));
+        assertEquals(2, latestAttempt().getDeviceFingerprintMismatches());
     }
 
     /**
@@ -151,16 +161,21 @@ class TrustedDeviceStepUpFlowTests {
     }
 
     private Cookie verifyEmail(MockHttpSession session, String account) throws Exception {
+        return verifyEmail(session, account, null);
+    }
+
+    private Cookie verifyEmail(MockHttpSession session, String account, Cookie device) throws Exception {
         // The service allows one code per account per 60 seconds; forget earlier sends instead of waiting.
         ((Map<?, ?>) ReflectionTestUtils.getField(verification, "states")).clear();
         var sent = mvc.perform(withCsrf(post("/api/auth/email/send"), session)).andReturn().getResponse();
         assertEquals(200, sent.getStatus(), sent.getContentAsString());
         var code = ArgumentCaptor.forClass(String.class);
         verify(email, atLeastOnce()).sendVerificationCode(eq(account), code.capture());
-        MvcResult result = mvc.perform(withCsrf(post("/api/auth/email/verify"), session)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(Map.of("code", code.getValue()))))
-                .andReturn();
+        var verifyRequest = withCsrf(post("/api/auth/email/verify"), session)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("code", code.getValue())));
+        if (device != null) verifyRequest.cookie(device);
+        MvcResult result = mvc.perform(verifyRequest).andReturn();
         assertEquals(200, result.getResponse().getStatus(), result.getResponse().getContentAsString());
         return result.getResponse().getCookie("TRUSTED_DEVICE");
     }
@@ -177,7 +192,7 @@ class TrustedDeviceStepUpFlowTests {
         return request.session(session).secure(true)
                 .header("User-Agent", USER_AGENT)
                 .header(DeviceFingerprint.TIME_ZONE_HEADER, timeZone)
-                .header(DeviceFingerprint.SCREEN_HEADER, "1920x1080")
+                .header(DeviceFingerprint.SCREEN_HEADER, screen)
                 .header(DeviceFingerprint.LANGUAGE_HEADER, "ko-KR");
     }
 
