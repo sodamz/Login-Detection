@@ -1,7 +1,6 @@
 package com.example.login_detection.controller;
 
 import com.example.login_detection.service.EmailVerificationService;
-import com.example.login_detection.service.PasskeyService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -19,16 +18,13 @@ public class EmailVerificationController {
 
     private final EmailVerificationService verificationService;
     private final PendingLogin pendingLogin;
-    private final PasskeyService passkeyService;
 
     public EmailVerificationController(
             EmailVerificationService verificationService,
-            PendingLogin pendingLogin,
-            PasskeyService passkeyService
+            PendingLogin pendingLogin
     ) {
         this.verificationService = verificationService;
         this.pendingLogin = pendingLogin;
-        this.passkeyService = passkeyService;
     }
 
     @PostMapping("/send")
@@ -36,7 +32,7 @@ public class EmailVerificationController {
             Authentication authentication,
             HttpServletRequest request
     ) {
-        HttpSession session = requireEmailStepUp(authentication, request);
+        HttpSession session = pendingLogin.requirePendingSession(authentication, request);
 
         synchronized (session) {
             verificationService.send(
@@ -59,7 +55,7 @@ public class EmailVerificationController {
             HttpServletRequest request,
             HttpServletResponse response
     ) {
-        HttpSession session = requireEmailStepUp(authentication, request);
+        HttpSession session = pendingLogin.requirePendingSession(authentication, request);
 
         synchronized (session) {
             Long attemptId = pendingLogin.requireAttemptId(session);
@@ -69,34 +65,13 @@ public class EmailVerificationController {
                     session.getId(),
                     body.code()
             );
-            if (passkeyService.isRequired()) {
-                // The emailed code only bootstraps an account that has no passkey yet.
-                pendingLogin.requirePasskeySetup(authentication, request, response);
-            } else {
-                pendingLogin.complete(authentication, attemptId, request, response);
-            }
+            pendingLogin.complete(authentication, attemptId, request, response);
         }
 
-        if (passkeyService.isRequired()) {
-            return Map.of(
-                    "status", "PASSKEY_SETUP_REQUIRED",
-                    "message", "이메일 인증이 완료되었습니다. 이 노트북에 패스키를 등록하세요."
-            );
-        }
         return Map.of(
                 "status", "AUTHENTICATED",
                 "message", "이메일 인증 및 로그인이 완료되었습니다."
         );
-    }
-
-    /** Accounts with a passkey must not fall back to email, or mailbox access would be enough. */
-    private HttpSession requireEmailStepUp(Authentication authentication, HttpServletRequest request) {
-        HttpSession session = pendingLogin.requirePendingSession(authentication, request);
-        Long accountId = PendingLogin.accountId(authentication);
-        if (passkeyService.hasPasskey(accountId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "이 계정은 패스키로 확인해야 합니다.");
-        }
-        return session;
     }
 
     @ExceptionHandler(ResponseStatusException.class)

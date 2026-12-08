@@ -4,7 +4,6 @@ import com.example.login_detection.dto.RuleDetectionResponse;
 import com.example.login_detection.repository.UserRepository;
 import com.example.login_detection.service.LoginAttemptService;
 import com.example.login_detection.service.LoginNotificationService;
-import com.example.login_detection.service.PasskeyService;
 import com.example.login_detection.service.PasswordTypoChecker;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -57,7 +56,6 @@ public class SecurityConfig {
             LoginAttemptService loginAttemptService,
             UserRepository userRepository,
             LoginNotificationService loginNotificationService,
-            PasskeyService passkeyService,
             PasswordTypoChecker passwordTypoChecker
     ) throws Exception {
 
@@ -102,18 +100,8 @@ public class SecurityConfig {
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/auth/email/send",
-                                "/api/auth/email/verify",
-                                "/api/auth/passkey/options",
-                                "/api/auth/passkey/verify",
-                                "/api/auth/passkey/recovery"
+                                "/api/auth/email/verify"
                         ).hasAuthority("MFA_PENDING")
-
-                        // 첫 패스키(또는 복구 후 새 패스키) 등록 단계, 로그인 후 패스키 추가
-                        .requestMatchers(
-                                HttpMethod.POST,
-                                "/api/auth/passkey/register/options",
-                                "/api/auth/passkey/register"
-                        ).hasAnyAuthority("PASSKEY_SETUP", "FULL_ACCESS")
 
                         // 나머지 API는 정식 접근 권한 필요
                         .anyRequest().hasAuthority("FULL_ACCESS")
@@ -154,15 +142,13 @@ public class SecurityConfig {
                             switch (result.recommendedAction()) {
                                 case "ALLOW", "REQUIRE_ADDITIONAL_AUTH" -> {
                                     boolean allow = result.recommendedAction().equals("ALLOW");
-                                    Long accountId = authentication.getPrincipal() instanceof AccountPrincipal principal
-                                            ? principal.accountId() : null;
 
                                     if (allow && result.notifyOwner()) {
                                         loginNotificationService.notifyOwner(
                                                 authentication.getName(), result.attemptId(), request);
                                     }
 
-                                    if (allow && !passkeyService.isRequired()) {
+                                    if (allow) {
                                         saveAuthentication(
                                                 request,
                                                 response,
@@ -193,21 +179,12 @@ public class SecurityConfig {
                                             contextRepository
                                     );
 
-                                    // Accounts with a passkey confirm with it; others use an emailed code. When
-                                    // passkeys are required, those then register one.
-                                    String method = secondStep(accountId, passkeyService);
-                                    String message = switch (method) {
-                                        case "PASSKEY" -> "패스키(Windows Hello) 확인이 필요합니다.";
-                                        default -> "이메일 추가 인증이 필요합니다.";
-                                    };
                                     writeJson(
                                             response,
                                             202,
-                                            "{\"status\":\"MFA_REQUIRED\",\"method\":\"" + method
-                                                    + "\",\"passkeySetupRequired\":"
-                                                    + (passkeyService.isRequired() && !method.equals("PASSKEY"))
-                                                    + ",\"passkeyRequired\":" + passkeyService.isRequired()
-                                                    + ",\"message\":\"" + message + "\"}"
+                                            """
+                                            {"status":"MFA_REQUIRED","message":"이메일 추가 인증이 필요합니다."}
+                                            """
                                     );
                                 }
 
@@ -310,17 +287,6 @@ public class SecurityConfig {
                 );
 
         return http.build();
-    }
-
-    /** The login step a pending session must pass: PASSKEY or EMAIL. Also used by the status endpoint. */
-    public static String secondStep(Long accountId, PasskeyService passkeyService) {
-        if (accountId == null) {
-            return "EMAIL";
-        }
-        if (passkeyService.hasPasskey(accountId)) {
-            return "PASSKEY";
-        }
-        return "EMAIL";
     }
 
     private static void saveAuthentication(

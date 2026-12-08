@@ -136,20 +136,7 @@ form > label:not(:first-child) { margin-top: 17px; }
 .send-button { justify-self: start; padding: 0 17px; }
 .alternate { margin-top: 15px; padding: 9px 0; }
 .logout { width: 100%; margin-top: 22px; }
-#login-report-confirm { width: 100%; }
-#login-report-cancel { display: block; }
 .member-security { width: 100%; margin-top: 12px; }
-.passkey-nudge {
-  margin-top: 18px;
-  padding: 16px 18px;
-  border: 1px solid #d9caed;
-  border-radius: 12px;
-  background: #f6f1fd;
-}
-.passkey-nudge h2 { margin: 0 0 6px; font-size: 1rem; }
-.passkey-nudge p { margin: 0 0 12px; color: var(--muted); font-size: .9rem; line-height: 1.6; }
-.nudge-actions { display: flex; align-items: center; gap: 14px; }
-.nudge-actions .primary { width: auto; padding-inline: 18px; }
 .account-change-proof { margin-top: 17px; }
 .account-back { width: 100%; margin-top: 23px; }
 .notice {
@@ -269,48 +256,5 @@ form > label:not(:first-child) { margin-top: 17px; }
   .content { margin-block: 29px 45px; }
 }
 
-/* Account security */
-.security-status, .security-help { color: var(--muted); line-height: 1.6; margin: 0 0 12px; }
-.recovery-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px 18px;
-  padding-left: 2.2em;
-  margin: 0 0 16px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
-
-/* Passkeys (Windows Hello) */
-#passkey-verify, #passkey-register, #passkey-codes-done { width: 100%; }
-.pin-guide {
-  margin: 0 0 18px;
-  padding: 14px 18px;
-  border: 1px solid #d9caed;
-  border-radius: 12px;
-  background: #f6f1fd;
-  color: var(--muted);
-  font-size: .92rem;
-  line-height: 1.65;
-}
-.pin-guide summary { color: #1e1930; font-weight: 700; cursor: pointer; }
-.pin-guide p { margin: 8px 0; }
-.pin-guide ol { margin: 8px 0; padding-left: 1.4em; }
-.pin-guide strong { color: #1e1930; }
-#passkey-panel .pin-guide { margin-top: 18px; }
-.passkey-recovery { margin-top: 18px; color: var(--muted); }
-.passkey-recovery summary { cursor: pointer; }
-.passkey-recovery form { margin-top: 12px; }
-.passkey-list { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
-.passkey-list li {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 2px 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-}
-.passkey-list small { grid-column: 1; color: var(--muted); }
-.passkey-list button { grid-column: 2; grid-row: 1 / span 2; }
-.passkey-list button:disabled { color: var(--muted); text-decoration: none; }
-#new-passkey-codes { display: block; margin-top: 10px; }
+#login-report-confirm { width: 100%; }
+#login-report-cancel { display: block; }

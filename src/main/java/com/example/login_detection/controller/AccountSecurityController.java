@@ -4,7 +4,6 @@ import com.example.login_detection.config.AccountPrincipal;
 import com.example.login_detection.service.AccountVerificationService;
 import com.example.login_detection.service.LoginAttemptService;
 import com.example.login_detection.service.LoginNotificationService;
-import com.example.login_detection.service.PasskeyService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -33,14 +32,10 @@ import java.util.Map;
 @RequestMapping("/api/auth/account")
 public class AccountSecurityController {
     private final AccountVerificationService verification;
-    private final PasskeyService passkeys;
     private final LoginNotificationService notices;
 
-    public AccountSecurityController(
-            AccountVerificationService verification, PasskeyService passkeys, LoginNotificationService notices
-    ) {
+    public AccountSecurityController(AccountVerificationService verification, LoginNotificationService notices) {
         this.verification = verification;
-        this.passkeys = passkeys;
         this.notices = notices;
     }
 
@@ -49,7 +44,6 @@ public class AccountSecurityController {
             @AuthenticationPrincipal AccountPrincipal principal, HttpServletRequest request
     ) {
         String sessionId = sessionId(principal, request);
-        passkeys.requireRecentConfirmation(principal.accountId(), request.getSession(false));
         verification.sendPasswordCode(principal, sessionId);
         return result("CODE_SENT", "현재 이메일로 인증번호를 보냈습니다.");
     }
@@ -61,7 +55,6 @@ public class AccountSecurityController {
             Authentication authentication, HttpServletRequest request, HttpServletResponse response
     ) {
         String sessionId = sessionId(principal, request);
-        passkeys.requireRecentConfirmation(principal.accountId(), request.getSession(false));
         Long attemptId = attemptId(request);
         verification.changePassword(principal, sessionId, body.code(), body.newPassword());
         notices.notifySecurityChange(principal.getUsername(), attemptId, "비밀번호를 변경했습니다", request);
@@ -75,7 +68,6 @@ public class AccountSecurityController {
             @Valid @RequestBody EmailChange body, HttpServletRequest request
     ) {
         String sessionId = sessionId(principal, request);
-        passkeys.requireRecentConfirmation(principal.accountId(), request.getSession(false));
         verification.sendCurrentEmailCode(principal, sessionId, body.newEmail());
         return result("CURRENT_EMAIL_CODE_SENT", "현재 이메일로 인증번호를 보냈습니다.");
     }
@@ -96,7 +88,6 @@ public class AccountSecurityController {
             Authentication authentication, HttpServletRequest request, HttpServletResponse response
     ) {
         String sessionId = sessionId(principal, request);
-        passkeys.requireRecentConfirmation(principal.accountId(), request.getSession(false));
         Long attemptId = attemptId(request);
         String oldEmail = principal.getUsername();
         verification.changeEmail(principal, sessionId, body.code());

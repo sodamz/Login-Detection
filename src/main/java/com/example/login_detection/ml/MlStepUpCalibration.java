@@ -242,38 +242,25 @@ public final class MlStepUpCalibration {
     }
 
     /**
-     * What a missed attacker can do after the login, under RULES_V6, for several assumed passkey adoption rates.
-     * Assumptions (not in the synthetic data): adoption is independent of the login; attackers never hold the
-     * victim's passkey; a passkey account's step-up uses the passkey, so mailbox access does not help there.
-     * Before sensitive-action step-up a password-only session could regenerate recovery codes or delete the
-     * passkey (persistent takeover); afterwards those changes need a fresh passkey check. Without a passkey,
-     * password and email changes need a code from the current mailbox, before and after.
+     * What a missed attacker can do after the login, under RULES_V6. The second factor is an emailed code, so an
+     * attacker who also controls the victim's mailbox passes a step-up and can then change the password or email
+     * (both need a code from the current mailbox). One without the mailbox keeps only the session.
      */
     private static void takeover(List<Login> logins, Cutoffs cutoffs) {
-        var random = new SplittableRandom(0x5EC0_A1E5L);
-        double[] draw = logins.stream().mapToDouble(login -> random.nextDouble()).toArray();
-        System.out.printf(Locale.ROOT, "%nAccount takeover after a missed login, RULES_V6 (assumed passkey adoption)%n");
-        for (double adoption : new double[] {0, .25, .5, .75, 1}) {
-            int attacks = 0, entered = 0, before = 0, after = 0, notified = 0;
-            for (int i = 0; i < logins.size(); i++) {
-                Login login = logins.get(i);
-                if (login.c().row().label() != 1) continue;
-                attacks++;
-                boolean passkey = draw[i] < adoption;
-                boolean email = login.c().emailAccess();
-                Outcome outcome = login.outcome(Policy.RULES_V6, cutoffs);
-                boolean stopped = outcome == Outcome.BLOCKED || outcome == Outcome.STEP_UP && (passkey || !email);
-                if (stopped) continue;
-                entered++;
-                if (passkey || email) before++;
-                if (!passkey && email) after++;
-                if (outcome == Outcome.NOTIFIED && !email) notified++;
-            }
-            System.out.printf(Locale.ROOT, "  adoption %3.0f%%: attacks=%d logged in=%d (%s) | takeover before=%d (%s) "
-                            + "after=%d (%s) | session only after=%d, of which owner notified=%d%n",
-                    100 * adoption, attacks, entered, percent(entered, attacks), before, percent(before, attacks),
-                    after, percent(after, attacks), entered - after, notified);
+        int attacks = 0, entered = 0, takeover = 0, notified = 0;
+        for (Login login : logins) {
+            if (login.c().row().label() != 1) continue;
+            attacks++;
+            Outcome outcome = login.outcome(Policy.RULES_V6, cutoffs);
+            if (login.stopped(outcome)) continue;
+            entered++;
+            if (login.c().emailAccess()) takeover++;
+            else if (outcome == Outcome.NOTIFIED) notified++;
         }
+        System.out.printf(Locale.ROOT, "%nAfter a missed login, RULES_V6: attacks=%d logged in=%d (%s) | "
+                        + "takeover (mailbox too)=%d (%s) | session only=%d, of which owner notified=%d%n",
+                attacks, entered, percent(entered, attacks), takeover, percent(takeover, attacks),
+                entered - takeover, notified);
     }
 
     private static String percent(int numerator, int denominator) {
