@@ -534,7 +534,8 @@ public final class MlRbaEvaluation {
          * Options for accounts with fewer than MIN_HISTORY confirmed logins, compared on the same draws:
          * CURRENT = typing from MIN_HISTORY logins; EARLY_TYPING = typing from 5 logins with a cutoff per history size
          * that keeps owner flags at 5% (rates measured on CMU across days, split-half); NEW_IP = additionally step up
-         * any new IP while the account has fewer than MIN_HISTORY confirmed logins; BOTH = the two together.
+         * any new IP while the account has fewer than MIN_HISTORY confirmed logins; BOTH = the two together, which
+         * is what the web service does by default (TypingRhythmPolicy.EARLY_CUTOFFS, YoungAccountPolicy).
          */
         enum Option { CURRENT, EARLY_TYPING, NEW_IP, BOTH }
 
