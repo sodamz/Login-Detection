@@ -1,0 +1,192 @@
+package com.example.login_detection.ml;
+
+import com.example.login_detection.ml.MlDeviceConsistencyComparison.Case;
+import com.example.login_detection.ml.MlDeviceConsistencyComparison.Profile;
+import com.example.login_detection.ml.MlTrainingEvaluation.Row;
+import com.example.login_detection.ml.MlTrainingEvaluation.Scored;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.SplittableRandom;
+import java.util.function.Predicate;
+
+/**
+ * Chooses the ML step-up cutoffs used by {@link MlStepUpPolicy} and measures the resulting login policy on
+ * independent synthetic logins.
+ *
+ * Untrusted devices always receive an email step-up from the rules, so the ML score can only change the outcome
+ * of trusted-device logins that the rules would allow. Cutoffs are therefore chosen on that population:
+ * at most {@value #STEP_UP_RATE_LIMIT} of its normal logins may receive an ML step-up.
+ * Calibration and evaluation use disjoint seeds and the deployed V8/V9 fits.
+ */
+public final class MlStepUpCalibration {
+    static final double STEP_UP_RATE_LIMIT = .035;
+    private static final long CALIBRATION_BASE_SEED = 7_500_000_001L;
+    private static final long EVALUATION_BASE_SEED = 7_600_000_001L;
+    private static final long SALT = 0x3C6EF372FE94F82BL;
+
+    private enum Policy { RULES, RULES_FINGERPRINT, RULES_FINGERPRINT_ML }
+
+    private enum Outcome { ALLOWED, STEP_UP, BLOCKED }
+
+    private record Login(Case c, Double v8Score, Double v9Score) {
+        int failures() {
+            return (int) c.row().vector()[0];
+        }
+
+        boolean newIp() {
+            return c.row().vector()[2] == 1;
+        }
+
+        boolean newUserAgent() {
+            return c.row().vector()[3] == 1;
+        }
+
+        boolean trusted() {
+            return c.otp().v7().example().device().trusted();
+        }
+
+        /** Mirrors RuleDetectionService for a login with verified history. */
+        Outcome rules() {
+            int score = (failures() >= 5 ? 60 : failures() >= 3 ? 30 : 0)
+                    + (newIp() ? 20 : 0) + (newUserAgent() ? 20 : 0);
+            if (score >= 60) return Outcome.BLOCKED;
+            if (score >= 30 || !trusted()) return Outcome.STEP_UP;
+            return Outcome.ALLOWED;
+        }
+
+        boolean rulesAllowTrusted() {
+            return trusted() && rules() == Outcome.ALLOWED;
+        }
+
+        /** The behaviour model the app routes this login to: V9 with device ages, otherwise V8. */
+        Double routedScore() {
+            return c.trustedComplete() ? v9Score : v8Score;
+        }
+
+        boolean usesV9() {
+            return c.trustedComplete();
+        }
+
+        Outcome outcome(Policy policy, double v9Cutoff, double v8Cutoff) {
+            Outcome base = rules();
+            if (base != Outcome.ALLOWED || policy == Policy.RULES) return base;
+            if (c.mismatches() > 0) return Outcome.STEP_UP;
+            if (policy == Policy.RULES_FINGERPRINT_ML && routedScore() != null
+                    && routedScore() >= (usesV9() ? v9Cutoff : v8Cutoff)) {
+                return Outcome.STEP_UP;
+            }
+            return Outcome.ALLOWED;
+        }
+
+        /** An attacker is stopped when blocked, or when stepped up without access to the mailbox. */
+        boolean stopped(Outcome outcome) {
+            return outcome == Outcome.BLOCKED || outcome == Outcome.STEP_UP && !c.emailAccess();
+        }
+    }
+
+    private MlStepUpCalibration() {
+    }
+
+    public static void main(String[] args) throws IOException {
+        if (args.length < 2 || args.length > 3) {
+            throw new IllegalArgumentException("Usage: MlStepUpCalibration <labeled-fit.csv> <fresh data parent> "
+                    + "[seeds per profile, default 5]");
+        }
+        int seedCount = args.length == 3 ? Integer.parseInt(args[2]) : 5;
+        var train = MlTrainingEvaluation.parse(Files.readAllBytes(Path.of(args[0])), "train", "synthetic-v2");
+        var v8 = MlOtpFailureComparison.fit(train);
+        var v9 = MlTrustedDeviceAgeComparison.fit(train);
+        Path parent = Path.of(args[1]);
+
+        var calibration = logins(parent, train, v8, v9, CALIBRATION_BASE_SEED, seedCount);
+        var population = calibration.stream().filter(Login::rulesAllowTrusted).toList();
+        double v9Cutoff = cutoff(population.stream().filter(Login::usesV9).toList(), Login::v9Score);
+        // In the app V8 scores trusted devices without age data (registered before V9). The simulation gives every
+        // trusted device ages, so V8 is calibrated on the same logins as if their ages were unavailable.
+        double v8Cutoff = cutoff(population, Login::v8Score);
+
+        System.out.println("SYNTHETIC ONLY: ML step-up cutoffs for trusted-device logins the rules would allow.");
+        System.out.printf(Locale.ROOT, "Calibration: %d seeds per profile (WEAK, STRONG), %d rule-allowed trusted logins. "
+                + "Target: ML step-up for at most %.1f%% of their normal logins.%n",
+                seedCount, population.size(), 100 * STEP_UP_RATE_LIMIT);
+        System.out.printf(Locale.ROOT, "%s cutoff = %.17g%n", LoginMlScorer.TRUSTED_DEVICE_AGE_MODEL_VERSION, v9Cutoff);
+        System.out.printf(Locale.ROOT, "%s cutoff = %.17g%n", LoginMlScorer.OTP_FAILURE_MODEL_VERSION, v8Cutoff);
+
+        // The cutoffs are fixed above; the evaluation logins come from separate seeds.
+        var evaluation = logins(parent, train, v8, v9, EVALUATION_BASE_SEED, seedCount);
+        report("All scoreable held-out logins", evaluation, login -> true, v9Cutoff, v8Cutoff);
+        report("Trusted-device logins", evaluation, Login::trusted, v9Cutoff, v8Cutoff);
+        report("Trusted context mimic", evaluation, login -> login.c().trustedMimic(), v9Cutoff, v8Cutoff);
+        report("Trusted context mimic - fingerprint fully spoofed", evaluation,
+                login -> login.c().trustedMimic() && login.c().mismatches() == 0, v9Cutoff, v8Cutoff);
+        report("Normal - single password typo", evaluation, login -> login.c().singleTypo(), v9Cutoff, v8Cutoff);
+        System.out.println("\nThese synthetic rates do not establish real-world efficacy or step-up frequency.");
+    }
+
+    private static List<Login> logins(Path parent, List<Row> train, LabeledLoginRiskModel v8, LabeledLoginRiskModel v9,
+                                      long baseSeed, int seedCount) throws IOException {
+        var logins = new ArrayList<Login>();
+        for (Profile profile : List.of(Profile.WEAK, Profile.STRONG)) {
+            for (int index = 0; index < seedCount; index++) {
+                long seed = baseSeed + 1000L * index + profile.ordinal();
+                Path data = MlBenchmarkDatasetGenerator.generate(parent, seed);
+                var rows = new ArrayList<Row>();
+                rows.addAll(MlTrainingEvaluation.parse(Files.readAllBytes(data.resolve("validation.csv")),
+                        "validation", "synthetic-v2"));
+                rows.addAll(MlTrainingEvaluation.parse(Files.readAllBytes(data.resolve("test.csv")),
+                        "test", "synthetic-v2"));
+                MlTrainingEvaluation.checkDisjoint(train, rows);
+                var cases = MlDeviceConsistencyComparison.evaluationCases(rows, profile, new SplittableRandom(seed ^ SALT));
+                for (Case c : cases) {
+                    if (c.row().vector() == null) continue;
+                    double[] v8Vector = c.otp().v8Vector(c.row());
+                    Double v9Score = c.trustedComplete()
+                            ? v9.score(MlDeviceConsistencyComparison.v9Vector(c.age())) : null;
+                    logins.add(new Login(c, v8.score(v8Vector), v9Score));
+                }
+            }
+        }
+        return logins;
+    }
+
+    private static double cutoff(List<Login> logins, java.util.function.Function<Login, Double> score) {
+        if (logins.stream().noneMatch(login -> login.c().row().label() == 0)
+                || logins.stream().noneMatch(login -> login.c().row().label() == 1)) {
+            return Double.POSITIVE_INFINITY;
+        }
+        return MlTrainingEvaluation.selectThreshold(
+                logins.stream().map(login -> new Scored(login.c().row(), score.apply(login))).toList(),
+                STEP_UP_RATE_LIMIT);
+    }
+
+    private static void report(String name, List<Login> logins, Predicate<Login> filter, double v9Cutoff,
+                               double v8Cutoff) {
+        var selected = logins.stream().filter(filter).toList();
+        System.out.printf(Locale.ROOT, "%n%s (n=%d)%n", name, selected.size());
+        for (Policy policy : Policy.values()) {
+            int attacks = 0, stopped = 0, normal = 0, stepUp = 0, blocked = 0;
+            for (Login login : selected) {
+                Outcome outcome = login.outcome(policy, v9Cutoff, v8Cutoff);
+                if (login.c().row().label() == 1) {
+                    attacks++;
+                    if (login.stopped(outcome)) stopped++;
+                } else {
+                    normal++;
+                    if (outcome == Outcome.STEP_UP) stepUp++;
+                    if (outcome == Outcome.BLOCKED) blocked++;
+                }
+            }
+            System.out.printf(Locale.ROOT, "  %-20s attacks stopped=%d/%d (%s) | normal step-up=%d/%d (%s) blocked=%d%n",
+                    policy, stopped, attacks, percent(stopped, attacks), stepUp, normal, percent(stepUp, normal), blocked);
+        }
+    }
+
+    private static String percent(int numerator, int denominator) {
+        return denominator == 0 ? "n/a" : String.format(Locale.ROOT, "%.2f%%", 100.0 * numerator / denominator);
+    }
+}
