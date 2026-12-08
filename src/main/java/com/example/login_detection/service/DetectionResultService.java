@@ -66,12 +66,17 @@ public class DetectionResultService {
         Long enrollmentAge = detection.trustedDeviceAgeSeconds();
         Long lastMfaAge = detection.trustedDeviceLastMfaAgeSeconds();
         LoginMlScorer.Assessment ml = loginMlScorer.assess(features);
-        LoginMlScorer.Assessment behaviorMl =
-                loginMlScorer.assessBehavior(features, otherAccounts, otpFailures, enrollmentAge, lastMfaAge);
+        NetworkSignalService.Assessment network =
+                features.attemptId() == null ? null : networkSignals.assess(email, features.attemptId());
+        LoginMlScorer.Assessment behaviorMl = loginMlScorer.assessBehavior(features, otherAccounts, otpFailures,
+                enrollmentAge, lastMfaAge, network == null ? null : network.newCountry());
+        // Browser fingerprints are not in V10's training data, so it may only waive a single mismatch with the
+        // same history the synthetic models needed (5 confirmed logins in 30 days); otherwise the mismatch steps up.
+        boolean behaviorKnown = features.behavior() != null && features.behavior().isAvailable();
+        LoginMlScorer.Assessment mismatchMl = behaviorKnown || !loginMlScorer.isRbaModel(behaviorMl) ? behaviorMl : null;
         RuleDetectionResponse result = ruleDetectionService.evaluate(
                 features, detection.deviceFingerprintMismatches(), mlStepUpPolicy.requiresStepUp(behaviorMl),
-                detection.unexplainedFailures(), mlStepUpPolicy.confirmsSingleMismatch(behaviorMl),
-                features.attemptId() == null ? null : networkSignals.assess(email, features.attemptId()),
+                detection.unexplainedFailures(), mlStepUpPolicy.confirmsSingleMismatch(mismatchMl), network,
                 features.attemptId() == null ? null : typingRhythm.assess(email, features.attemptId()));
         if ("ALLOW".equals(result.recommendedAction()) && mlStepUpPolicy.notifiesOwner(behaviorMl)) {
             result = result.withOwnerNotification();

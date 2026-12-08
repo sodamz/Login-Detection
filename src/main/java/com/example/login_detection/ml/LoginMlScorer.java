@@ -22,6 +22,8 @@ public class LoginMlScorer {
     private static final String CROSS_ACCOUNT_MODEL_VERSION = "logistic-v7-cross-account";
     static final String OTP_FAILURE_MODEL_VERSION = "logistic-v8-email-failures";
     static final String TRUSTED_DEVICE_AGE_MODEL_VERSION = "logistic-v9-trusted-device-age";
+    static final String RBA_MODEL_VERSION = "logistic-v10-rba";
+    static final String RBA_TRAINING_DATA = "ml/rba-v1/train.csv";
 
     public enum Status {
         SCORED, INSUFFICIENT_DATA, MODEL_UNAVAILABLE, SCORING_ERROR
@@ -36,6 +38,7 @@ public class LoginMlScorer {
     private final LabeledLoginRiskModel crossAccountModel;
     private final LabeledLoginRiskModel otpFailureModel;
     private final LabeledLoginRiskModel trustedDeviceAgeModel;
+    private final RbaLoginRiskModel rbaModel;
 
     public LoginMlScorer() {
         var rows = loadTrainingRows("ml/" + TRAINING_DATA + "/train.csv");
@@ -46,6 +49,7 @@ public class LoginMlScorer {
         crossAccountModel = fit(labeledRows, CROSS_ACCOUNT_MODEL_VERSION, MlCrossAccountFailureComparison::fit);
         otpFailureModel = fit(labeledRows, OTP_FAILURE_MODEL_VERSION, MlOtpFailureComparison::fit);
         trustedDeviceAgeModel = fit(labeledRows, TRUSTED_DEVICE_AGE_MODEL_VERSION, MlTrustedDeviceAgeComparison::fit);
+        rbaModel = loadRbaModel();
         behaviorModel = labeledBehaviorModel == null
                 ? fit(rows, BEHAVIOR_MODEL_VERSION, AccountBehaviorModel::fit)
                 : null;
@@ -58,6 +62,19 @@ public class LoginMlScorer {
         } catch (IOException | RuntimeException exception) {
             log.error("ML 학습 데이터 초기화 실패. resource={}", resource, exception);
             return List.of();
+        }
+    }
+
+    public boolean isRbaModel(Assessment assessment) {
+        return assessment != null && RBA_MODEL_VERSION.equals(assessment.modelVersion());
+    }
+
+    private RbaLoginRiskModel loadRbaModel() {
+        try (var input = new ClassPathResource(RBA_TRAINING_DATA).getInputStream()) {
+            return RbaLoginRiskModel.fitCsv(input);
+        } catch (IOException | RuntimeException exception) {
+            log.error("ML 모델 초기화 실패. modelVersion={}", RBA_MODEL_VERSION, exception);
+            return null;
         }
     }
 
@@ -88,6 +105,30 @@ public class LoginMlScorer {
             LoginFeaturesResponse features, Long otherAccountsFailedSameIp, Long otpFailures
     ) {
         return assessBehavior(features, otherAccountsFailedSameIp, otpFailures, null, null);
+    }
+
+    /**
+     * newCountry is the network check's verdict (null when the network was not checked). With it and the
+     * other-account count, the login is scored by V10, trained on the public RBA data set; without them, by the
+     * synthetic-trained V5 to V9 chain below.
+     */
+    public Assessment assessBehavior(
+            LoginFeaturesResponse features, Long otherAccountsFailedSameIp, Long otpFailures,
+            Long enrollmentAgeSeconds, Long lastMfaAgeSeconds, Boolean newCountry
+    ) {
+        if (rbaModel == null || otherAccountsFailedSameIp == null || newCountry == null) {
+            return assessBehavior(features, otherAccountsFailedSameIp, otpFailures, enrollmentAgeSeconds,
+                    lastMfaAgeSeconds);
+        }
+        try {
+            return RbaLoginRiskModel.vector(features, otherAccountsFailedSameIp, newCountry)
+                    .map(row -> new Assessment(RBA_MODEL_VERSION, Status.SCORED, rbaModel.score(row)))
+                    .orElseGet(() -> new Assessment(RBA_MODEL_VERSION, Status.INSUFFICIENT_DATA, null));
+        } catch (RuntimeException exception) {
+            log.error("ML 점수 계산 실패. attemptId={}, modelVersion={}, 예외 유형={}",
+                    features.attemptId(), RBA_MODEL_VERSION, exception.getClass().getSimpleName());
+            return new Assessment(RBA_MODEL_VERSION, Status.SCORING_ERROR, null);
+        }
     }
 
     public Assessment assessBehavior(

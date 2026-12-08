@@ -39,6 +39,7 @@ import java.util.zip.ZipFile;
  * Every attempt is replayed in time order. For each successful login the features are computed the way
  * LoginFeatureService does, from the account's earlier attempts only, and passed to the deployed code:
  * LoginMlScorer.assessBehavior (V8 model), MlStepUpPolicy and RuleDetectionService with the new-country signal.
+ * V10 ({@link RbaLoginRiskModel}) is trained here: see {@link #evaluateV10} for the honest out-of-sample numbers.
  * Mapping to the app: confirmed history = earlier successful logins not labelled takeover; trusted device = the
  * user agent of an earlier confirmed login (generous to attackers: the real cookie cannot be copied with the user
  * agent string); email-code failures = 0 (no second factor in the data); typo detection unavailable, so recent
@@ -50,6 +51,17 @@ public final class MlRbaEvaluation {
     private static final int MIN_CONFIRMED_LOGINS = 5;
     private static final int HOURS_PER_BUCKET = 4;
     private static final int BASE_MODEL_SAMPLE = 20;
+    /** Non-takeover logins with history kept for the time split: one in SAMPLE_EVERY. */
+    private static final int SAMPLE_EVERY = 5;
+    /** Folds of the user-grouped cross-validation. */
+    static final int FOLDS = 5;
+    /** Time check: training = logins before this instant (UTC), test = from it on; about half the takeovers each. */
+    static final long SPLIT_MS = LocalDateTime.of(2020, 8, 1, 0, 0).toEpochSecond(ZoneOffset.UTC) * 1000;
+    /** Normal logins in the shipped training file, drawn with a fixed seed. */
+    static final int TRAINING_NORMALS = 20_000;
+    // Same budgets as MlStepUpPolicy: of the normal logins the rules and network would allow, at most 5% step up,
+    // 15% step up or notify, and a single fingerprint mismatch steps up in the top 30%.
+    static final double STEP_UP_SHARE = .05, NOTIFY_SHARE = .15, SINGLE_MISMATCH_SHARE = .30;
 
     enum Group { TAKEOVER, ATTACK_IP, NORMAL }
 
@@ -59,8 +71,12 @@ public final class MlRbaEvaluation {
     }
 
     public static void main(String[] args) throws IOException {
-        if (args.length != 1) throw new IllegalArgumentException("Usage: MlRbaEvaluation <rba-dataset.zip>");
-        new Replay().run(Path.of(args[0])).print();
+        if (args.length != 1 && args.length != 2) {
+            throw new IllegalArgumentException("Usage: MlRbaEvaluation <rba-dataset.zip> [training.csv to write]");
+        }
+        var results = new Replay().run(Path.of(args[0]));
+        results.print();
+        evaluateV10(results.samples, args.length == 2 ? Path.of(args[1]) : null);
     }
 
     /** Small open-addressing set of string hashes; most accounts see only a few values. */
@@ -133,7 +149,11 @@ public final class MlRbaEvaluation {
         }
     }
 
-    record Login(Group group, LoginFeaturesResponse features, long otherAccounts, boolean newCountry) {
+    /** A successful login with history, kept for the time split: rules+network verdict without ML, V8 score, V10 row. */
+    record Sample(long at, long user, Group group, boolean allowedWithoutMl, double v8, double[] v10) {
+        int fold() {
+            return (int) Math.floorMod(user * 0x9E3779B97F4A7C15L >>> 33, (long) FOLDS);
+        }
     }
 
     static final class Results {
@@ -142,7 +162,9 @@ public final class MlRbaEvaluation {
         final Map<Group, List<Double>> v8 = new EnumMap<>(Group.class);
         final Map<Group, List<Double>> base = new EnumMap<>(Group.class);
         final Map<Group, long[]> signals = new EnumMap<>(Group.class); // newIp, newUa, newCountry, failures>0, scored
+        final List<Sample> samples = new ArrayList<>();
         long rows, users, outOfOrder, successes;
+        String deployedVersion;
         double v8Cutoff;
 
         Results() {
@@ -158,8 +180,9 @@ public final class MlRbaEvaluation {
         void print() {
             System.out.printf(Locale.ROOT, "PUBLIC DATA: RBA login data set, %,d attempts, %,d accounts, %,d successful "
                     + "(%,d out of time order).%n", rows, users, successes, outOfOrder);
-            System.out.println("Successful logins by first deciding check (rules order: block, failures, new IP+UA, "
-                    + "untrusted device, new country, ML; ALLOW = none fired):");
+            System.out.println("Successful logins by first deciding check with the deployed ML (" + deployedVersion
+                    + "; rules order: block, failures, new IP+UA, untrusted device, new country, ML; ALLOW = none fired)."
+                    + " V10 was trained on these takeovers, so its ML column is in-sample: use the cross-validation below.");
             System.out.printf(Locale.ROOT, "%-10s %10s", "group", "logins");
             for (Outcome o : Outcome.values()) System.out.printf(Locale.ROOT, " %16s", o);
             System.out.println();
@@ -202,7 +225,7 @@ public final class MlRbaEvaluation {
                 System.out.printf(Locale.ROOT, "  %-10s %5.1f%% allowed (was %5.1f%%)%n", g, pct(allowed, withHistory),
                         pct(c[Outcome.ALLOW.ordinal()], withHistory));
             }
-            System.out.printf(Locale.ROOT, "Deployed V8 model (cutoff %.4f), scored logins:%n", v8Cutoff);
+            System.out.printf(Locale.ROOT, "Synthetic-trained V8 model (cutoff %.4f), scored logins, whole data set:%n", v8Cutoff);
             ranking("V8 behaviour model", v8);
             System.out.printf(Locale.ROOT, "Base model iforest-v2 / trusted-device iforest, NORMAL sampled 1 in %d:%n",
                     BASE_MODEL_SAMPLE);
@@ -232,6 +255,119 @@ public final class MlRbaEvaluation {
                 }
             }
         }
+    }
+
+    /** The shipped V10 fit (training rows and cutoffs) as rebuilt from the data set. */
+    public static Fit shippedFit(Path zip) throws IOException {
+        return fit(new Replay().run(zip).samples);
+    }
+
+    /** A V10 fit and its step-up cutoff, taken from the fitted normal logins' pool that the rules would allow. */
+    public record Fit(RbaLoginRiskModel model, double stepUp, double notifyCutoff, double singleMismatch, List<String> csv) {
+        boolean flags(Sample s) {
+            return model.score(s.v10()) >= stepUp;
+        }
+    }
+
+    /** Fits V10 on every takeover in the pool and TRAINING_NORMALS of its normal logins (fixed seed). */
+    static Fit fit(List<Sample> pool) throws IOException {
+        var normals = new ArrayList<>(pool.stream().filter(s -> s.group() == Group.NORMAL).toList());
+        java.util.Collections.shuffle(normals, new java.util.Random(2026120801L));
+        var lines = new ArrayList<String>();
+        lines.add("label,failures,log_interval,new_ip,new_ua,untrusted,hour_freq,device_freq,behavior_missing,"
+                + "other_accounts,new_country,history");
+        pool.stream().filter(s -> s.group() == Group.TAKEOVER).forEach(s -> lines.add(RbaLoginRiskModel.csvRow(1, s.v10())));
+        normals.subList(0, Math.min(TRAINING_NORMALS, normals.size()))
+                .forEach(s -> lines.add(RbaLoginRiskModel.csvRow(0, s.v10())));
+        // Fitted from the rounded CSV values, so a shipped file gives exactly this model.
+        var model = RbaLoginRiskModel.fitCsv(new java.io.ByteArrayInputStream(
+                String.join("\n", lines).getBytes(StandardCharsets.UTF_8)));
+        double[] allowed = sorted(pool.stream().filter(s -> s.group() == Group.NORMAL && s.allowedWithoutMl())
+                .map(s -> model.score(s.v10())).toList());
+        return new Fit(model, quantile(allowed, 1 - STEP_UP_SHARE), quantile(allowed, 1 - NOTIFY_SHARE),
+                quantile(allowed, 1 - SINGLE_MISMATCH_SHARE), lines);
+    }
+
+    /**
+     * V10 against the synthetic-trained V8. Main numbers: user-grouped cross-validation, so every takeover is scored
+     * by a model that never saw its account. Time check: trained before SPLIT_MS, tested after. ML only changes
+     * logins the rules and network would allow, so the system rows count those.
+     */
+    static void evaluateV10(List<Sample> samples, Path export) throws IOException {
+        Fit shipped = fit(samples);
+        if (export != null) java.nio.file.Files.write(export, shipped.csv());
+        System.out.printf(Locale.ROOT, "%nV10 (shipped: all %d takeovers with history + %,d normal logins). Cutoffs from "
+                        + "the sampled normal logins the rules would allow: step-up %.17g, notify %.17g, single "
+                        + "mismatch %.17g%n", samples.stream().filter(s -> s.group() == Group.TAKEOVER).count(),
+                TRAINING_NORMALS, shipped.stepUp(), shipped.notifyCutoff(), shipped.singleMismatch());
+
+        var outOfFold = new HashMap<Sample, Double>();
+        var flagged = new java.util.HashSet<Sample>();
+        for (int fold = 0; fold < FOLDS; fold++) {
+            int k = fold;
+            Fit f = fit(samples.stream().filter(s -> s.fold() != k).toList());
+            for (Sample s : samples) {
+                if (s.fold() != k) continue;
+                outOfFold.put(s, f.model().score(s.v10()));
+                if (f.flags(s)) flagged.add(s);
+            }
+        }
+        report(String.format(Locale.ROOT, "%d-fold cross-validation by user, all periods", FOLDS), samples,
+                outOfFold::get, flagged::contains);
+
+        var before = samples.stream().filter(s -> s.at() < SPLIT_MS).toList();
+        var after = samples.stream().filter(s -> s.at() >= SPLIT_MS).toList();
+        Fit early = fit(before);
+        report("time check: trained before " + LocalDateTime.ofEpochSecond(SPLIT_MS / 1000, 0, ZoneOffset.UTC)
+                .toLocalDate() + " (" + before.stream().filter(s -> s.group() == Group.TAKEOVER).count()
+                + " takeovers), tested after", after, s -> early.model().score(s.v10()), early::flags);
+        System.out.println("Takeovers with history by month: " + byMonth(samples));
+    }
+
+    private static void report(String title, List<Sample> test, java.util.function.ToDoubleFunction<Sample> v10,
+                               java.util.function.Predicate<Sample> v10Flags) {
+        System.out.println(title + ":");
+        for (Group g : List.of(Group.TAKEOVER, Group.ATTACK_IP)) {
+            var allowed = test.stream().filter(Sample::allowedWithoutMl).toList();
+            System.out.printf(Locale.ROOT, "  AUC %-10s all: V8 %s  V10 %s | rules would allow: V8 %s  V10 %s%n", g,
+                    aucText(test, g, Sample::v8), aucText(test, g, v10),
+                    aucText(allowed, g, Sample::v8), aucText(allowed, g, v10));
+        }
+        double v8Cut = Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_CUTOFF);
+        System.out.println("  logins with history still allowed: no ML / with V8 / with V10 (V10 step-ups of the allowed)");
+        for (Group g : Group.values()) {
+            var group = test.stream().filter(s -> s.group() == g).toList();
+            long none = group.stream().filter(Sample::allowedWithoutMl).count();
+            long v8 = group.stream().filter(s -> s.allowedWithoutMl() && !(s.v8() >= v8Cut)).count();
+            long v10Allowed = group.stream().filter(s -> s.allowedWithoutMl() && !v10Flags.test(s)).count();
+            System.out.printf(Locale.ROOT, "    %-10s n=%,9d  %5.1f%% / %5.1f%% / %5.1f%%  (%d of %d, %.1f%%)%n", g,
+                    group.size(), pct(none, group.size()), pct(v8, group.size()), pct(v10Allowed, group.size()),
+                    none - v10Allowed, none, pct(none - v10Allowed, none));
+        }
+    }
+
+    private static String aucText(List<Sample> samples, Group positive,
+                                  java.util.function.ToDoubleFunction<Sample> score) {
+        double[] p = sorted(samples.stream().filter(s -> s.group() == positive)
+                .mapToDouble(score).filter(Double::isFinite).boxed().toList());
+        double[] n = sorted(samples.stream().filter(s -> s.group() == Group.NORMAL)
+                .mapToDouble(score).filter(Double::isFinite).boxed().toList());
+        if (p.length == 0 || n.length == 0) return "n/a";
+        return String.format(Locale.ROOT, "%.3f (n=%d)", auc(p, n), p.length);
+    }
+
+    private static double quantile(double[] sortedValues, double q) {
+        return sortedValues[(int) Math.min(sortedValues.length - 1, Math.floor(q * sortedValues.length))];
+    }
+
+    private static String byMonth(List<Sample> samples) {
+        var months = new java.util.TreeMap<String, Integer>();
+        for (Sample s : samples) {
+            if (s.group() != Group.TAKEOVER) continue;
+            months.merge(LocalDateTime.ofEpochSecond(s.at() / 1000, 0, ZoneOffset.UTC).toString().substring(0, 7), 1,
+                    Integer::sum);
+        }
+        return months.toString();
     }
 
     static double pct(long part, long whole) {
@@ -294,7 +430,7 @@ public final class MlRbaEvaluation {
                 Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_SINGLE_MISMATCH_CUTOFF));
         private final RuleDetectionService rules = new RuleDetectionService(null);
         private final Results results = new Results();
-        private long normalSeen;
+        private long normalSeen, sampled;
 
         Results run(Path zip) throws IOException {
             results.v8Cutoff = Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_CUTOFF);
@@ -381,19 +517,30 @@ public final class MlRbaEvaluation {
             long otherAccounts = users == null ? 0 : users.size() - (users.containsKey(user) ? 1 : 0);
             boolean newCountry = !account.countries.contains(country);
 
-            LoginMlScorer.Assessment behaviorMl = scorer.assessBehavior(features, otherAccounts, 0L);
+            LoginMlScorer.Assessment v8 = scorer.assessBehavior(features, otherAccounts, 0L);
+            LoginMlScorer.Assessment behaviorMl = scorer.assessBehavior(features, otherAccounts, 0L, null, null, newCountry);
             Boolean mlStepUp = policy.requiresStepUp(behaviorMl);
             var network = new NetworkSignalService.Assessment(null, newCountry, null, false, null, List.of());
             RuleDetectionResponse decision = rules.evaluate(features, null, mlStepUp, null, null, network, null);
+            boolean allowedWithoutMl = "ALLOW".equals(
+                    rules.evaluate(features, null, false, null, null, network, null).recommendedAction());
+            if (group == Group.TAKEOVER || sampled++ % SAMPLE_EVERY == 0) {
+                var row = RbaLoginRiskModel.vector(features, otherAccounts, newCountry);
+                if (row.isPresent()) {
+                    results.samples.add(new Sample(at, user, group, allowedWithoutMl,
+                            v8.status() == LoginMlScorer.Status.SCORED ? v8.score() : Double.NaN, row.get()));
+                }
+            }
+            if (results.deployedVersion == null) results.deployedVersion = behaviorMl.modelVersion();
 
             long[] signal = results.signals.get(group);
             if (newIp) signal[0]++;
             if (newUa) signal[1]++;
             if (newCountry) signal[2]++;
             if (!account.failures.isEmpty()) signal[3]++;
-            if (behaviorMl.status() == LoginMlScorer.Status.SCORED) {
+            if (v8.status() == LoginMlScorer.Status.SCORED) {
                 signal[4]++;
-                results.v8.get(group).add(behaviorMl.score());
+                results.v8.get(group).add(v8.score());
             }
             if (group != Group.NORMAL || normalSeen++ % BASE_MODEL_SAMPLE == 0) {
                 var base = scorer.assess(features);
