@@ -63,6 +63,12 @@
           </form>
           <button type="button" class="text-button alternate" data-logout>다른 계정으로 로그인</button>
         </section>
+        <section id="login-report" class="screen" aria-labelledby="login-report-title" hidden>
+          <h1 id="login-report-title" tabindex="-1">본인 로그인이 아닌가요?</h1>
+          <p class="subtitle">'내가 아니에요'를 누르면 모든 기기에서 로그아웃되고, 신뢰한 기기도 모두 해제돼요. 그다음 로그인부터는 다시 추가 인증이 필요해요.</p>
+          <button type="button" class="primary" id="login-report-confirm">내가 아니에요</button>
+          <button type="button" class="text-button alternate" id="login-report-cancel">본인이 맞아요</button>
+        </section>
         <section id="done" class="screen" aria-labelledby="done-title" hidden>
           <span class="done-icon" aria-hidden="true">✓</span>
           <h1 id="done-title" tabindex="-1">로그인 완료</h1>
@@ -80,6 +86,14 @@
               <dd id="member-mfa-status"></dd>
             </div>
           </dl>
+          <aside class="totp-nudge" id="totp-nudge" aria-labelledby="totp-nudge-title" hidden>
+            <h2 id="totp-nudge-title">인증 앱으로 계정을 더 안전하게</h2>
+            <p>이메일까지 해킹되면 이메일 인증번호만으로는 계정을 지킬 수 없어요. 인증 앱을 등록하면 추가 인증에 휴대폰의 코드가 필요해져요.</p>
+            <div class="nudge-actions">
+              <button type="button" class="primary" id="totp-nudge-start">인증 앱 등록하기</button>
+              <button type="button" class="text-button" id="totp-nudge-later">나중에</button>
+            </div>
+          </aside>
           <button type="button" class="secondary member-security" id="open-account-settings">계정 보안</button>
           <section class="member-history" aria-labelledby="member-history-title">
             <div class="history-heading">

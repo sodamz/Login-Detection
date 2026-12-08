@@ -90,6 +90,11 @@ public class User {
         securityRevision = getSecurityRevision() + 1;
     }
 
+    /** Signs out every session of the account, e.g. after the owner reports a login that was not theirs. */
+    public void endAllSessions() {
+        securityRevision = getSecurityRevision() + 1;
+    }
+
     public boolean isTotpEnabled() {
         return totpSecret != null;
     }

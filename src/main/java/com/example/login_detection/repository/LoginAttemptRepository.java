@@ -2,6 +2,8 @@ package com.example.login_detection.repository;
 
 import com.example.login_detection.entity.LoginAttempt;
 import org.springframework.data.jpa.repository.JpaRepository;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -49,6 +51,9 @@ public interface LoginAttemptRepository
     List<LoginAttempt> findTop10ByEmailOrderByAttemptedAtDescIdDesc(String email);
 
     Optional<LoginAttempt> findByIdAndEmail(Long id, String email);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<LoginAttempt> findByReportTokenHash(String reportTokenHash);
 
     Optional<LoginAttempt> findFirstByEmailOrderByAttemptedAtDescIdDesc(
             String email

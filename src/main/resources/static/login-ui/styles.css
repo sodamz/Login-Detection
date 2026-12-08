@@ -136,7 +136,20 @@ form > label:not(:first-child) { margin-top: 17px; }
 .send-button { justify-self: start; padding: 0 17px; }
 .alternate { margin-top: 15px; padding: 9px 0; }
 .logout { width: 100%; margin-top: 22px; }
+#login-report-confirm { width: 100%; }
+#login-report-cancel { display: block; }
 .member-security { width: 100%; margin-top: 12px; }
+.totp-nudge {
+  margin-top: 18px;
+  padding: 16px 18px;
+  border: 1px solid #d9caed;
+  border-radius: 12px;
+  background: #f6f1fd;
+}
+.totp-nudge h2 { margin: 0 0 6px; font-size: 1rem; }
+.totp-nudge p { margin: 0 0 12px; color: var(--muted); font-size: .9rem; line-height: 1.6; }
+.nudge-actions { display: flex; align-items: center; gap: 14px; }
+.nudge-actions .primary { width: auto; padding-inline: 18px; }
 .account-change-proof { margin-top: 17px; }
 .account-back { width: 100%; margin-top: 23px; }
 .notice {

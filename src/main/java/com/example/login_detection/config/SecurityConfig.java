@@ -3,6 +3,7 @@ package com.example.login_detection.config;
 import com.example.login_detection.dto.RuleDetectionResponse;
 import com.example.login_detection.repository.UserRepository;
 import com.example.login_detection.service.LoginAttemptService;
+import com.example.login_detection.service.LoginNotificationService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
@@ -52,7 +53,8 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             LoginAttemptService loginAttemptService,
-            UserRepository userRepository
+            UserRepository userRepository,
+            LoginNotificationService loginNotificationService
     ) throws Exception {
 
         var contextRepository =
@@ -79,7 +81,9 @@ public class SecurityConfig {
 
                         .requestMatchers(
                                 HttpMethod.POST,
-                                "/api/auth/signup"
+                                "/api/auth/signup",
+                                // "This wasn't me" link from a new-login notification; the link token is the credential.
+                                "/api/auth/login-report"
                         ).permitAll()
 
                         .requestMatchers("/error").permitAll()
@@ -146,6 +150,10 @@ public class SecurityConfig {
                                     );
                                     loginAttemptService.confirmSuccessfulLogin(
                                             authentication.getName(), result.attemptId(), null);
+                                    if (result.notifyOwner()) {
+                                        loginNotificationService.notifyOwner(
+                                                authentication.getName(), result.attemptId(), request);
+                                    }
 
                                     writeJson(
                                             response,

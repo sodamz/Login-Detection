@@ -135,7 +135,8 @@ public class RuleDetectionService {
                 insufficientData,
                 recommendedAction,
                 List.copyOf(reasons),
-                features
+                features,
+                false
         );
     }
 

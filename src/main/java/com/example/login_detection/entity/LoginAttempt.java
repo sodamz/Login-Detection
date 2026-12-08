@@ -65,6 +65,13 @@ public class LoginAttempt {
     @Column(name = "behavior_confirmed_at")
     private LocalDateTime behaviorConfirmedAt;
 
+    // SHA-256 of the "this wasn't me" link token sent in a new-login notification.
+    @Column(name = "report_token_hash", length = 64, unique = true)
+    private String reportTokenHash;
+
+    @Column(name = "reported_at")
+    private LocalDateTime reportedAt;
+
     @Column(name = "attempted_at", nullable = false, updatable = false)
     private LocalDateTime attemptedAt;
 
@@ -158,6 +165,18 @@ public class LoginAttempt {
 
     public LocalDateTime getAttemptedAt() {
         return attemptedAt;
+    }
+
+    public void issueReportToken(String tokenHash) {
+        this.reportTokenHash = tokenHash;
+    }
+
+    public LocalDateTime getReportedAt() {
+        return reportedAt;
+    }
+
+    public void markReported(LocalDateTime at) {
+        this.reportedAt = at;
     }
 
     public void markVerified() {

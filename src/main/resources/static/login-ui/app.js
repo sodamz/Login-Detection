@@ -46,6 +46,10 @@ let memberEmail = "";
 let newMemberEmail = "";
 let mfaMethod = "EMAIL";
 let totpEnabled = false;
+const NUDGE_DISMISSED_KEY = "totpNudgeDismissed";
+// Token from the "this wasn't me" link of a new-login notification; read once, then removed from the URL.
+const reportToken = new URLSearchParams(location.search).get("report");
+if (reportToken) history.replaceState(null, "", location.pathname);
 
 function showNotice(message, tone = "info") {
   notice.textContent = message;
@@ -83,6 +87,7 @@ function showScreen(id, { email = "", focus = true, method = "EMAIL" } = {}) {
     byId("account-identity").hidden = !memberEmail;
     byId("account").hidden = false;
     refreshMemberStatus();
+    refreshTotpNudge();
   }
   showNotice("");
   if (focus) byId(id + "-title").focus();
@@ -128,6 +133,19 @@ async function loadTotpStatus() {
     setTotpEnabled(Boolean(status?.enabled), status?.recoveryCodesLeft ?? 0);
   } catch {
     byId("totp-status").textContent = "인증 앱 상태를 확인하지 못했어요. 계정 보안 화면을 다시 열어 주세요.";
+  }
+}
+
+// Suggests an authenticator app to members who still rely on email codes alone.
+async function refreshTotpNudge() {
+  const nudge = byId("totp-nudge");
+  nudge.hidden = true;
+  if (localStorage.getItem(NUDGE_DISMISSED_KEY) === "1") return;
+  try {
+    const status = await api("/account/totp");
+    if (currentScreen === "done") nudge.hidden = Boolean(status?.enabled);
+  } catch {
+    // The nudge is optional; the history request reports session problems.
   }
 }
 
@@ -357,6 +375,30 @@ byId("open-account-settings").addEventListener("click", () => {
   showScreen("account-settings");
   loadTotpStatus();
 });
+
+byId("totp-nudge-start").addEventListener("click", () => {
+  showScreen("account-settings");
+  showAccountChange("totp");
+  loadTotpStatus();
+});
+
+byId("totp-nudge-later").addEventListener("click", () => {
+  localStorage.setItem(NUDGE_DISMISSED_KEY, "1");
+  byId("totp-nudge").hidden = true;
+  byId("open-account-settings").focus();
+});
+
+byId("login-report-confirm").addEventListener("click", () => {
+  run(async () => {
+    const result = await post("/login-report", { token: reportToken });
+    showScreen("login");
+    showNotice(result?.message || "모든 기기에서 로그아웃했어요. 다시 로그인한 뒤 비밀번호를 바꿔 주세요.");
+  }, "신고를 처리하지 못했어요. 잠시 후 다시 시도해 주세요.", {
+    400: "링크가 만료되었거나 이미 사용되었어요. 로그인한 뒤 비밀번호를 바꿔 주세요.",
+  });
+});
+
+byId("login-report-cancel").addEventListener("click", () => restoreSession());
 byId("close-account-settings").addEventListener("click", () => showScreen("done"));
 
 for (const tab of accountChangeTabs) {
@@ -604,4 +646,9 @@ async function restoreSession() {
   }
 }
 
-restoreSession();
+if (reportToken) {
+  showScreen("login-report", { focus: false });
+  content.setAttribute("aria-busy", "false");
+} else {
+  restoreSession();
+}
