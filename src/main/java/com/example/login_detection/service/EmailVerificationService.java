@@ -205,7 +205,14 @@ public class EmailVerificationService {
         // 먼저 소비해서 동일 번호의 중복 사용을 차단
         state.challenge = null;
 
-        // DB 저장이 완료된 경우에만 정상 반환
+        markLoginVerified(email, attemptId);
+    }
+
+    /**
+     * Marks a pending login as verified after a second factor (email code or authenticator app) succeeded.
+     * Returns only after the database has stored it.
+     */
+    public void markLoginVerified(String email, Long attemptId) {
         transactionTemplate.executeWithoutResult(status -> {
             LoginAttempt attempt =
                     requireEligibleAttempt(email, attemptId);

@@ -40,10 +40,24 @@ public class LoginAttemptService {
         this.trustedDeviceService = trustedDeviceService;
     }
 
+    /** Records a failed password attempt, noting whether it was the real password with a common typo. */
+    public void recordFailure(String email, HttpServletRequest request, boolean typoNearMiss) {
+        record(email, request, false, typoNearMiss);
+    }
+
     public RuleDetectionResponse record(
             String email,
             HttpServletRequest request,
             boolean success
+    ) {
+        return record(email, request, success, null);
+    }
+
+    private RuleDetectionResponse record(
+            String email,
+            HttpServletRequest request,
+            boolean success,
+            Boolean typoNearMiss
     ) {
         String normalizedEmail = email == null
                 ? ""
@@ -64,6 +78,10 @@ public class LoginAttemptService {
                 device == null ? null : device.lastMfaAgeSeconds(),
                 device == null ? null : device.fingerprintMismatches()
         );
+
+        if (typoNearMiss != null) {
+            attempt.recordTypoNearMiss(typoNearMiss);
+        }
 
         LoginAttempt saved;
 

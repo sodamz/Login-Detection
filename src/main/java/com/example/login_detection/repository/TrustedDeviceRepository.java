@@ -29,6 +29,10 @@ public interface TrustedDeviceRepository extends JpaRepository<TrustedDevice, Lo
     Optional<TrustedDevice> findByEmailAndTokenDigestAndExpiresAtAfter(String email, String tokenDigest, Instant now);
 
     @Modifying
+    @Query("DELETE FROM TrustedDevice device WHERE device.email = :email")
+    int deleteAllByEmail(@Param("email") String email);
+
+    @Modifying
     @Query("DELETE FROM TrustedDevice device WHERE device.expiresAt <= :now")
     void deleteExpired(@Param("now") Instant now);
 

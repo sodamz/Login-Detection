@@ -35,6 +35,14 @@ public class User {
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    // Authenticator-app (TOTP) secret in base32. Null while the account uses email codes only.
+    @Column(name = "totp_secret", length = 32)
+    private String totpSecret;
+
+    // Last accepted TOTP time step, so a code cannot be used twice.
+    @Column(name = "totp_last_step")
+    private Long totpLastStep;
+
     // JPA 사용을 위한 기본 생성자
     protected User() {
     }
@@ -79,6 +87,40 @@ public class User {
 
     public void changeEmail(String address) {
         email = address;
+        securityRevision = getSecurityRevision() + 1;
+    }
+
+    /** Signs out every session of the account, e.g. after the owner reports a login that was not theirs. */
+    public void endAllSessions() {
+        securityRevision = getSecurityRevision() + 1;
+    }
+
+    public boolean isTotpEnabled() {
+        return totpSecret != null;
+    }
+
+    public String getTotpSecret() {
+        return totpSecret;
+    }
+
+    public long getTotpLastStep() {
+        return totpLastStep == null ? Long.MIN_VALUE : totpLastStep;
+    }
+
+    public void recordTotpStep(long step) {
+        totpLastStep = step;
+    }
+
+    /** Turning the second factor on or off ends every other session of the account. */
+    public void enableTotp(String secret, long acceptedStep) {
+        totpSecret = secret;
+        totpLastStep = acceptedStep;
+        securityRevision = getSecurityRevision() + 1;
+    }
+
+    public void disableTotp() {
+        totpSecret = null;
+        totpLastStep = null;
         securityRevision = getSecurityRevision() + 1;
     }
 

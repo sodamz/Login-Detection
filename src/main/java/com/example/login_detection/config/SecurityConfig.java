@@ -3,6 +3,8 @@ package com.example.login_detection.config;
 import com.example.login_detection.dto.RuleDetectionResponse;
 import com.example.login_detection.repository.UserRepository;
 import com.example.login_detection.service.LoginAttemptService;
+import com.example.login_detection.service.LoginNotificationService;
+import com.example.login_detection.service.PasswordTypoChecker;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
@@ -52,7 +54,9 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             LoginAttemptService loginAttemptService,
-            UserRepository userRepository
+            UserRepository userRepository,
+            LoginNotificationService loginNotificationService,
+            PasswordTypoChecker passwordTypoChecker
     ) throws Exception {
 
         var contextRepository =
@@ -79,7 +83,9 @@ public class SecurityConfig {
 
                         .requestMatchers(
                                 HttpMethod.POST,
-                                "/api/auth/signup"
+                                "/api/auth/signup",
+                                // "This wasn't me" link from a new-login notification; the link token is the credential.
+                                "/api/auth/login-report"
                         ).permitAll()
 
                         .requestMatchers("/error").permitAll()
@@ -94,7 +100,8 @@ public class SecurityConfig {
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/auth/email/send",
-                                "/api/auth/email/verify"
+                                "/api/auth/email/verify",
+                                "/api/auth/totp/verify"
                         ).hasAuthority("MFA_PENDING")
 
                         // 나머지 API는 정식 접근 권한 필요
@@ -145,6 +152,10 @@ public class SecurityConfig {
                                     );
                                     loginAttemptService.confirmSuccessfulLogin(
                                             authentication.getName(), result.attemptId(), null);
+                                    if (result.notifyOwner()) {
+                                        loginNotificationService.notifyOwner(
+                                                authentication.getName(), result.attemptId(), request);
+                                    }
 
                                     writeJson(
                                             response,
@@ -165,12 +176,21 @@ public class SecurityConfig {
                                             contextRepository
                                     );
 
+                                    // Accounts with an authenticator app must use it instead of email.
+                                    boolean totp = authentication.getPrincipal() instanceof AccountPrincipal principal
+                                            && userRepository.findById(principal.accountId())
+                                                    .map(com.example.login_detection.entity.User::isTotpEnabled)
+                                                    .orElse(false);
                                     writeJson(
                                             response,
                                             202,
-                                            """
-                                            {"status":"MFA_REQUIRED","message":"이메일 추가 인증이 필요합니다."}
-                                            """
+                                            totp
+                                                    ? """
+                                                      {"status":"MFA_REQUIRED","method":"TOTP","message":"인증 앱 코드가 필요합니다."}
+                                                      """
+                                                    : """
+                                                      {"status":"MFA_REQUIRED","method":"EMAIL","message":"이메일 추가 인증이 필요합니다."}
+                                                      """
                                     );
                                 }
 
@@ -209,10 +229,11 @@ public class SecurityConfig {
                         })
 
                         .failureHandler((request, response, exception) -> {
-                            loginAttemptService.record(
-                                    request.getParameter("email"),
+                            String email = request.getParameter("email");
+                            loginAttemptService.recordFailure(
+                                    email,
                                     request,
-                                    false
+                                    passwordTypoChecker.isNearMissTypo(email, request.getParameter("password"))
                             );
 
                             // 로그인 실패 시 기존 세션도 정리

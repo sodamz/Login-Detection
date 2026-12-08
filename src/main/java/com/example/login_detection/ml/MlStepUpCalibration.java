@@ -20,22 +20,28 @@ import java.util.function.Predicate;
  *
  * Untrusted devices always receive an email step-up from the rules, so the ML score can only change the outcome
  * of trusted-device logins that the rules would allow. Cutoffs are therefore chosen on that population:
- * at most {@value #STEP_UP_RATE_LIMIT} of its normal logins may receive an ML step-up.
+ * at most {@value #STEP_UP_RATE_LIMIT} of its normal logins may receive an ML step-up, and at most
+ * {@value #NOTIFY_RATE_LIMIT} may trigger a new-login notification (the step-up logins included).
  * Calibration and evaluation use disjoint seeds and the deployed V8/V9 fits.
  */
 public final class MlStepUpCalibration {
-    static final double STEP_UP_RATE_LIMIT = .035;
+    static final double STEP_UP_RATE_LIMIT = .05;
+    static final double NOTIFY_RATE_LIMIT = .15;
     static final int SEEDS_PER_PROFILE = 5;
     private static final long CALIBRATION_BASE_SEED = 7_500_000_001L;
     private static final long EVALUATION_BASE_SEED = 7_600_000_001L;
     private static final long SALT = 0x3C6EF372FE94F82BL;
 
-    record Cutoffs(double v9, double v8, int population) {
+    record Cutoffs(double v9, double v8, double notifyV9, double notifyV8, int population) {
     }
 
-    private enum Policy { RULES, RULES_FINGERPRINT, RULES_FINGERPRINT_ML }
+    /**
+     * RULES_FP_ML_FAILURES adds the rules-v5 step-up on recent password failures. The synthetic logins do not say
+     * which failures were typos of the real password, so it treats none as one: the worst case for normal users.
+     */
+    private enum Policy { RULES, RULES_FINGERPRINT, RULES_FINGERPRINT_ML, RULES_FP_ML_FAILURES }
 
-    private enum Outcome { ALLOWED, STEP_UP, BLOCKED }
+    private enum Outcome { ALLOWED, NOTIFIED, STEP_UP, BLOCKED }
 
     private record Login(Case c, Double v8Score, Double v9Score) {
         int failures() {
@@ -76,14 +82,14 @@ public final class MlStepUpCalibration {
             return c.trustedComplete();
         }
 
-        Outcome outcome(Policy policy, double v9Cutoff, double v8Cutoff) {
+        Outcome outcome(Policy policy, Cutoffs cutoffs) {
             Outcome base = rules();
             if (base != Outcome.ALLOWED || policy == Policy.RULES) return base;
             if (c.mismatches() > 0) return Outcome.STEP_UP;
-            if (policy == Policy.RULES_FINGERPRINT_ML && routedScore() != null
-                    && routedScore() >= (usesV9() ? v9Cutoff : v8Cutoff)) {
-                return Outcome.STEP_UP;
-            }
+            if (policy == Policy.RULES_FP_ML_FAILURES && failures() > 0) return Outcome.STEP_UP;
+            if (policy == Policy.RULES_FINGERPRINT || routedScore() == null) return Outcome.ALLOWED;
+            if (routedScore() >= (usesV9() ? cutoffs.v9() : cutoffs.v8())) return Outcome.STEP_UP;
+            if (routedScore() >= (usesV9() ? cutoffs.notifyV9() : cutoffs.notifyV8())) return Outcome.NOTIFIED;
             return Outcome.ALLOWED;
         }
 
@@ -108,24 +114,25 @@ public final class MlStepUpCalibration {
         Path parent = Path.of(args[1]);
 
         Cutoffs cutoffs = calibrate(train, v8, v9, parent, seedCount);
-        double v9Cutoff = cutoffs.v9();
-        double v8Cutoff = cutoffs.v8();
 
         System.out.println("SYNTHETIC ONLY: ML step-up cutoffs for trusted-device logins the rules would allow.");
         System.out.printf(Locale.ROOT, "Calibration: %d seeds per profile (WEAK, STRONG), %d rule-allowed trusted logins. "
-                + "Target: ML step-up for at most %.1f%% of their normal logins.%n",
-                seedCount, cutoffs.population(), 100 * STEP_UP_RATE_LIMIT);
-        System.out.printf(Locale.ROOT, "%s cutoff = %.17g%n", LoginMlScorer.TRUSTED_DEVICE_AGE_MODEL_VERSION, v9Cutoff);
-        System.out.printf(Locale.ROOT, "%s cutoff = %.17g%n", LoginMlScorer.OTP_FAILURE_MODEL_VERSION, v8Cutoff);
+                + "Target: ML step-up for at most %.1f%% and a notification or step-up for at most %.1f%% "
+                + "of their normal logins.%n",
+                seedCount, cutoffs.population(), 100 * STEP_UP_RATE_LIMIT, 100 * NOTIFY_RATE_LIMIT);
+        System.out.printf(Locale.ROOT, "%s step-up cutoff = %.17g%n", LoginMlScorer.TRUSTED_DEVICE_AGE_MODEL_VERSION, cutoffs.v9());
+        System.out.printf(Locale.ROOT, "%s step-up cutoff = %.17g%n", LoginMlScorer.OTP_FAILURE_MODEL_VERSION, cutoffs.v8());
+        System.out.printf(Locale.ROOT, "%s notify cutoff = %.17g%n", LoginMlScorer.TRUSTED_DEVICE_AGE_MODEL_VERSION, cutoffs.notifyV9());
+        System.out.printf(Locale.ROOT, "%s notify cutoff = %.17g%n", LoginMlScorer.OTP_FAILURE_MODEL_VERSION, cutoffs.notifyV8());
 
         // The cutoffs are fixed above; the evaluation logins come from separate seeds.
         var evaluation = logins(parent, train, v8, v9, EVALUATION_BASE_SEED, seedCount);
-        report("All scoreable held-out logins", evaluation, login -> true, v9Cutoff, v8Cutoff);
-        report("Trusted-device logins", evaluation, Login::trusted, v9Cutoff, v8Cutoff);
-        report("Trusted context mimic", evaluation, login -> login.c().trustedMimic(), v9Cutoff, v8Cutoff);
+        report("All scoreable held-out logins", evaluation, login -> true, cutoffs);
+        report("Trusted-device logins", evaluation, Login::trusted, cutoffs);
+        report("Trusted context mimic", evaluation, login -> login.c().trustedMimic(), cutoffs);
         report("Trusted context mimic - fingerprint fully spoofed", evaluation,
-                login -> login.c().trustedMimic() && login.c().mismatches() == 0, v9Cutoff, v8Cutoff);
-        report("Normal - single password typo", evaluation, login -> login.c().singleTypo(), v9Cutoff, v8Cutoff);
+                login -> login.c().trustedMimic() && login.c().mismatches() == 0, cutoffs);
+        report("Normal - single password typo", evaluation, login -> login.c().singleTypo(), cutoffs);
         System.out.println("\nThese synthetic rates do not establish real-world efficacy or step-up frequency.");
     }
 
@@ -139,11 +146,15 @@ public final class MlStepUpCalibration {
                                      Path parent, int seedCount) throws IOException {
         var calibration = logins(parent, train, v8, v9, CALIBRATION_BASE_SEED, seedCount);
         var population = calibration.stream().filter(Login::rulesAllowTrusted).toList();
-        double v9Cutoff = cutoff(population.stream().filter(Login::usesV9).toList(), Login::v9Score);
+        var v9Population = population.stream().filter(Login::usesV9).toList();
         // In the app V8 scores trusted devices without age data (registered before V9). The simulation gives every
         // trusted device ages, so V8 is calibrated on the same logins as if their ages were unavailable.
-        double v8Cutoff = cutoff(population, Login::v8Score);
-        return new Cutoffs(v9Cutoff, v8Cutoff, population.size());
+        return new Cutoffs(
+                cutoff(v9Population, Login::v9Score, STEP_UP_RATE_LIMIT),
+                cutoff(population, Login::v8Score, STEP_UP_RATE_LIMIT),
+                cutoff(v9Population, Login::v9Score, NOTIFY_RATE_LIMIT),
+                cutoff(population, Login::v8Score, NOTIFY_RATE_LIMIT),
+                population.size());
     }
 
     private static List<Login> logins(Path parent, List<Row> train, LabeledLoginRiskModel v8, LabeledLoginRiskModel v9,
@@ -172,35 +183,39 @@ public final class MlStepUpCalibration {
         return logins;
     }
 
-    private static double cutoff(List<Login> logins, java.util.function.Function<Login, Double> score) {
+    private static double cutoff(List<Login> logins, java.util.function.Function<Login, Double> score, double rate) {
         if (logins.stream().noneMatch(login -> login.c().row().label() == 0)
                 || logins.stream().noneMatch(login -> login.c().row().label() == 1)) {
             return Double.POSITIVE_INFINITY;
         }
         return MlTrainingEvaluation.selectThreshold(
                 logins.stream().map(login -> new Scored(login.c().row(), score.apply(login))).toList(),
-                STEP_UP_RATE_LIMIT);
+                rate);
     }
 
-    private static void report(String name, List<Login> logins, Predicate<Login> filter, double v9Cutoff,
-                               double v8Cutoff) {
+    private static void report(String name, List<Login> logins, Predicate<Login> filter, Cutoffs cutoffs) {
         var selected = logins.stream().filter(filter).toList();
         System.out.printf(Locale.ROOT, "%n%s (n=%d)%n", name, selected.size());
         for (Policy policy : Policy.values()) {
-            int attacks = 0, stopped = 0, normal = 0, stepUp = 0, blocked = 0;
+            int attacks = 0, stopped = 0, warned = 0, normal = 0, stepUp = 0, notified = 0, blocked = 0;
             for (Login login : selected) {
-                Outcome outcome = login.outcome(policy, v9Cutoff, v8Cutoff);
+                Outcome outcome = login.outcome(policy, cutoffs);
                 if (login.c().row().label() == 1) {
                     attacks++;
                     if (login.stopped(outcome)) stopped++;
+                    // A notification only helps when the attacker cannot delete it from the victim's mailbox.
+                    else if (outcome == Outcome.NOTIFIED && !login.c().emailAccess()) warned++;
                 } else {
                     normal++;
                     if (outcome == Outcome.STEP_UP) stepUp++;
+                    if (outcome == Outcome.NOTIFIED) notified++;
                     if (outcome == Outcome.BLOCKED) blocked++;
                 }
             }
-            System.out.printf(Locale.ROOT, "  %-20s attacks stopped=%d/%d (%s) | normal step-up=%d/%d (%s) blocked=%d%n",
-                    policy, stopped, attacks, percent(stopped, attacks), stepUp, normal, percent(stepUp, normal), blocked);
+            System.out.printf(Locale.ROOT, "  %-20s attacks stopped=%d/%d (%s), missed but victim notified=%d "
+                            + "| normal step-up=%d/%d (%s) notified=%d (%s) blocked=%d%n",
+                    policy, stopped, attacks, percent(stopped, attacks), warned, stepUp, normal,
+                    percent(stepUp, normal), notified, percent(notified, normal), blocked);
         }
     }
 

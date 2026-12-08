@@ -45,6 +45,18 @@ class MlStepUpPolicyTests {
     @Test
     void disabledPolicyIsNotConsulted() {
         assertNull(new MlStepUpPolicy(false, .5, .6).requiresStepUp(new Assessment(V9, Status.SCORED, .99)));
+        assertFalse(new MlStepUpPolicy(false, .5, .6, .2, .3).notifiesOwner(new Assessment(V9, Status.SCORED, .99)));
+    }
+
+    @Test
+    void notificationBandSitsBelowTheStepUpCutoff() {
+        var banded = new MlStepUpPolicy(true, .5, .6, .2, .3);
+        assertTrue(banded.notifiesOwner(new Assessment(V9, Status.SCORED, .2)));
+        assertFalse(banded.requiresStepUp(new Assessment(V9, Status.SCORED, .2)));
+        assertFalse(banded.notifiesOwner(new Assessment(V9, Status.SCORED, .19)));
+        assertFalse(banded.notifiesOwner(new Assessment(V8, Status.SCORED, .29)));
+        assertFalse(banded.notifiesOwner(new Assessment(V9, Status.INSUFFICIENT_DATA, null)));
+        assertFalse(policy.notifiesOwner(new Assessment(V9, Status.SCORED, .99)), "no notify cutoffs configured");
     }
 
     @Test
@@ -70,7 +82,9 @@ class MlStepUpPolicyTests {
     @Test
     void deployedCutoffsSeparateObviousCases() {
         var deployed = new MlStepUpPolicy(true, Double.parseDouble(MlStepUpPolicy.DEFAULT_V9_CUTOFF),
-                Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_CUTOFF));
+                Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_CUTOFF),
+                Double.parseDouble(MlStepUpPolicy.DEFAULT_V9_NOTIFY_CUTOFF),
+                Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_NOTIFY_CUTOFF));
         assertTrue(deployed.requiresStepUp(new Assessment(V9, Status.SCORED, .95)));
         assertFalse(deployed.requiresStepUp(new Assessment(V9, Status.SCORED, .05)));
     }
@@ -90,5 +104,7 @@ class MlStepUpPolicyTests {
         String rerun = "Model or data changed: rerun MlStepUpCalibration and update MlStepUpPolicy defaults";
         assertEquals(Double.parseDouble(MlStepUpPolicy.DEFAULT_V9_CUTOFF), cutoffs.v9(), 0, rerun);
         assertEquals(Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_CUTOFF), cutoffs.v8(), 0, rerun);
+        assertEquals(Double.parseDouble(MlStepUpPolicy.DEFAULT_V9_NOTIFY_CUTOFF), cutoffs.notifyV9(), 0, rerun);
+        assertEquals(Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_NOTIFY_CUTOFF), cutoffs.notifyV8(), 0, rerun);
     }
 }

@@ -1,0 +1,91 @@
+package com.example.login_detection.controller;
+
+import com.example.login_detection.config.AccountPrincipal;
+import com.example.login_detection.service.LoginAttemptService;
+import com.example.login_detection.service.TrustedDeviceService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.List;
+
+/** Shared by the email-code and authenticator-app step-ups: checks the pending login and completes it. */
+@Component
+class PendingLogin {
+    private final TrustedDeviceService trustedDeviceService;
+    private final LoginAttemptService loginAttemptService;
+    private final HttpSessionSecurityContextRepository contextRepository = new HttpSessionSecurityContextRepository();
+
+    PendingLogin(TrustedDeviceService trustedDeviceService, LoginAttemptService loginAttemptService) {
+        this.trustedDeviceService = trustedDeviceService;
+        this.loginAttemptService = loginAttemptService;
+    }
+
+    HttpSession requirePendingSession(Authentication authentication, HttpServletRequest request) {
+        boolean pending = authentication != null
+                && authentication.isAuthenticated()
+                && authentication.getAuthorities().stream()
+                .anyMatch(authority -> authority.getAuthority().equals("MFA_PENDING"));
+
+        HttpSession session = request.getSession(false);
+
+        if (!pending || session == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "추가 인증 대기 상태에서만 사용할 수 있습니다."
+            );
+        }
+
+        return session;
+    }
+
+    Long requireAttemptId(HttpSession session) {
+        Object value = session.getAttribute(LoginAttemptService.SESSION_ATTEMPT_ID);
+
+        if (!(value instanceof Long attemptId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "로그인 기록이 없습니다. 다시 로그인하세요."
+            );
+        }
+
+        return attemptId;
+    }
+
+    static Long accountId(Authentication authentication) {
+        if (authentication.getPrincipal() instanceof AccountPrincipal principal) {
+            return principal.accountId();
+        }
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "다시 로그인하세요.");
+    }
+
+    /** Raises the pending session to full access after its second factor succeeded, and trusts this browser. */
+    void complete(
+            Authentication authentication, Long attemptId, HttpServletRequest request, HttpServletResponse response
+    ) {
+        // 권한 상승 시 세션 ID 변경
+        request.changeSessionId();
+
+        var updated = UsernamePasswordAuthenticationToken.authenticated(
+                authentication.getPrincipal(),
+                null,
+                List.of(new SimpleGrantedAuthority("FULL_ACCESS"))
+        );
+
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(updated);
+        SecurityContextHolder.setContext(context);
+        contextRepository.saveContext(context, request, response);
+
+        Long deviceId = trustedDeviceService.trust(authentication.getName(), request, response);
+        loginAttemptService.confirmSuccessfulLogin(authentication.getName(), attemptId, deviceId);
+    }
+}
