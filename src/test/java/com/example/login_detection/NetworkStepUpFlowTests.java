@@ -53,7 +53,7 @@ class NetworkStepUpFlowTests extends AuthFlowSupport {
         simulatedLocation = "tokyo";
         var tokyo = new MockHttpSession();
         assertEquals("MFA_REQUIRED", login(tokyo, address).path("status").asString());
-        assertEquals("rules-v7", latestRuleVersion(address));
+        assertEquals("rules-v8", latestRuleVersion(address), "network and typing checks both ran");
         forgetRateLimits();
         var verified = verifyEmail(tokyo, address);
         assertEquals(200, verified.getStatus());

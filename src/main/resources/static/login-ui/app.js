@@ -452,11 +452,75 @@ byId("signup-form").addEventListener("submit", (event) => {
   });
 });
 
+// Password typing rhythm. Only times leave the browser: how long each key was held and the gap to the next key,
+// in order. Key names stay in memory here (to pair presses with releases) and are never sent. Corrections with
+// Backspace mark one gap as unmeasured ("x"); pasting, autofill, cursor keys or a count that does not match the
+// password send nothing, and the server then has no rhythm for this login.
+const typing = { keys: [], open: new Map(), broken: false, gapUnknown: false };
+const passwordInput = byId("login-password");
+
+function resetTyping() {
+  typing.keys = [];
+  typing.open.clear();
+  typing.broken = false;
+  typing.gapUnknown = false;
+}
+
+passwordInput.addEventListener("keydown", (event) => {
+  if (event.isComposing || event.repeat) return;
+  if (["Shift", "CapsLock", "Enter", "Tab"].includes(event.key)) return;
+  if (event.ctrlKey || event.metaKey || event.altKey) {
+    typing.broken = true;
+    return;
+  }
+  if (event.key === "Backspace") {
+    if (typing.keys.length) typing.keys.pop();
+    typing.gapUnknown = true;
+    if (!passwordInput.value || passwordInput.selectionStart !== passwordInput.selectionEnd) resetTyping();
+    return;
+  }
+  if (event.key.length !== 1) {
+    typing.broken = true;
+    return;
+  }
+  const key = { down: event.timeStamp, up: null, gapUnknown: typing.gapUnknown };
+  typing.gapUnknown = false;
+  typing.keys.push(key);
+  typing.open.set(event.code || event.key, key);
+});
+
+passwordInput.addEventListener("keyup", (event) => {
+  const key = typing.open.get(event.code || event.key);
+  if (!key) return;
+  key.up = event.timeStamp;
+  typing.open.delete(event.code || event.key);
+});
+
+passwordInput.addEventListener("input", (event) => {
+  if (!passwordInput.value) resetTyping();
+  else if (event.inputType && !["insertText", "deleteContentBackward"].includes(event.inputType)) typing.broken = true;
+});
+passwordInput.addEventListener("paste", () => { typing.broken = true; });
+passwordInput.addEventListener("drop", () => { typing.broken = true; });
+
+function typingSample(password) {
+  const keys = typing.keys;
+  if (typing.broken || keys.length < 2 || keys.length !== password.length || keys.some((key) => key.up === null)) {
+    return null;
+  }
+  const dwell = keys.map((key) => Math.round(key.up - key.down));
+  const flight = keys.slice(1).map((key, i) => (key.gapUnknown ? "x" : Math.round(key.down - keys[i].up)));
+  return `${dwell.join(",")};${flight.join(",")}`;
+}
+
 byId("login-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget;
   const fields = Object.fromEntries(new FormData(form));
   fields.email = fields.email.trim();
+  const sample = typingSample(fields.password);
+  if (sample) fields.typing = sample;
+  resetTyping();
 
   run(async () => {
     const result = await post("/login", fields, true);

@@ -1,6 +1,7 @@
 package com.example.login_detection.entity;
 
 import com.example.login_detection.service.NetworkLocation;
+import com.example.login_detection.service.TypingRhythm;
 import jakarta.persistence.*;
 
 import java.time.LocalDateTime;
@@ -93,6 +94,10 @@ public class LoginAttempt {
     @Enumerated(EnumType.STRING)
     @Column(name = "network_kind", length = 20, updatable = false, columnDefinition = "varchar(20)")
     private NetworkLocation.Kind networkKind;
+
+    // Password typing rhythm: 16 resampled timings in ms (see TypingRhythm). No keys, not even the length.
+    @Column(name = "typing_rhythm", length = 200, updatable = false)
+    private String typingRhythm;
 
     @Column(name = "attempted_at", nullable = false, updatable = false)
     private LocalDateTime attemptedAt;
@@ -187,6 +192,15 @@ public class LoginAttempt {
 
     public LocalDateTime getAttemptedAt() {
         return attemptedAt;
+    }
+
+    public void recordTypingRhythm(double[] features) {
+        typingRhythm = features == null ? null : TypingRhythm.encode(features);
+    }
+
+    /** The login's typing rhythm features, or null when the password was not typed key by key. */
+    public double[] getTypingRhythm() {
+        return TypingRhythm.decode(typingRhythm);
     }
 
     public void recordNetwork(NetworkLocation location) {

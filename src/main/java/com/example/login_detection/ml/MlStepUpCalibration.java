@@ -154,6 +154,7 @@ public final class MlStepUpCalibration {
         report("Normal - single password typo", evaluation, login -> login.c().singleTypo(), cutoffs);
         takeover(evaluation, cutoffs);
         network(evaluation, cutoffs);
+        typing(evaluation, cutoffs);
         System.out.println("\nThese synthetic rates do not establish real-world efficacy or step-up frequency.");
     }
 
@@ -316,6 +317,61 @@ public final class MlStepUpCalibration {
                         100 * local, entered6, entered7, attacks, takeover6, takeover7,
                         percent(stepUp6, normal), percent(stepUp7, normal));
             }
+        }
+    }
+
+    /**
+     * ASSUMPTIONS, not data, on top of the network ones above (30% local-proxy attackers):
+     * 80% of owners type their password by hand (the rest use a password manager: no rhythm signal at all); a
+     * habitual typist's login has no rhythm 2% of the time (and is then flagged), otherwise it is flagged at the
+     * synthetic owner rate of MlTypingRhythmEvaluation. Against a habitual typist, half the attackers send no
+     * rhythm (scripts, pasting: flagged) and half type the password themselves (flagged at the synthetic
+     * unfamiliar-attacker rate). All draws are independent of the other features.
+     * RULES_V8 = RULES_V7 plus an email step-up for any login the typing rhythm flags.
+     */
+    private static void typing(List<Login> logins, Cutoffs cutoffs) {
+        double[] rates = MlTypingRhythmEvaluation.rates(com.example.login_detection.service.TypingRhythmPolicy.CUTOFF);
+        double habitual = .8, ownerMissing = .02, scripted = .5, local = .3, remoteSignal = .90, normalSignal = .023;
+        var networkRandom = new SplittableRandom(0x6E37_5167L);
+        double[] networkDraw = logins.stream().mapToDouble(login -> networkRandom.nextDouble()).toArray();
+        var random = new SplittableRandom(0x7495_1A6EL);
+        System.out.printf(Locale.ROOT, "%nTyping rhythm (ASSUMED: %.0f%% of owners type by hand; synthetic owner flag rate "
+                        + "%.1f%%, attacker typing flag rate %.1f%%; %.0f%% of attackers send no rhythm)%n",
+                100 * habitual, 100 * rates[0], 100 * rates[1], 100 * scripted);
+        for (String group : List.of("All", "Trusted context mimic")) {
+            int attacks = 0, normal = 0;
+            int[] entered = new int[3], takeover = new int[3], stepUp = new int[3];
+            for (int i = 0; i < logins.size(); i++) {
+                Login login = logins.get(i);
+                // Draw for every login so both groups see the same assumptions.
+                double victimHabit = random.nextDouble(), mode = random.nextDouble(), detect = random.nextDouble();
+                if (group.startsWith("Trusted") && !login.c().trustedMimic()) continue;
+                boolean attack = login.c().row().label() == 1;
+                boolean networkFlag = attack
+                        ? networkDraw[i] >= local && (networkDraw[i] - local) / (1 - local) < remoteSignal
+                        : networkDraw[i] < normalSignal;
+                boolean typingFlag = victimHabit < habitual && (attack
+                        ? mode < scripted || detect < rates[1]
+                        : mode < ownerMissing || detect < rates[0]);
+                Outcome v6 = login.outcome(Policy.RULES_V6, cutoffs);
+                boolean open = v6 == Outcome.ALLOWED || v6 == Outcome.NOTIFIED;
+                Outcome[] outcomes = {v6, networkFlag && open ? Outcome.STEP_UP : v6,
+                        (networkFlag || typingFlag) && open ? Outcome.STEP_UP : v6};
+                if (attack) attacks++;
+                else if (login.trusted()) normal++;
+                for (int p = 0; p < 3; p++) {
+                    if (attack && !login.stopped(outcomes[p])) {
+                        entered[p]++;
+                        if (login.c().emailAccess()) takeover[p]++;
+                    } else if (!attack && login.trusted() && outcomes[p] == Outcome.STEP_UP) {
+                        stepUp[p]++;
+                    }
+                }
+            }
+            System.out.printf(Locale.ROOT, "  %-22s logged in V6=%d V7=%d V8=%d (of %d) | takeover V6=%d V7=%d V8=%d | "
+                            + "trusted-device normal step-up V6=%s V7=%s V8=%s%n",
+                    group, entered[0], entered[1], entered[2], attacks, takeover[0], takeover[1], takeover[2],
+                    percent(stepUp[0], normal), percent(stepUp[1], normal), percent(stepUp[2], normal));
         }
     }
 

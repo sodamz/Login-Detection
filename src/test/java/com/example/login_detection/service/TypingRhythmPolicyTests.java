@@ -1,0 +1,58 @@
+package com.example.login_detection.service;
+
+import com.example.login_detection.ml.MlTypingRhythmEvaluation;
+import com.example.login_detection.service.TypingRhythmPolicy.Status;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class TypingRhythmPolicyTests {
+
+    private static double[] rhythm(double base, int i) {
+        double[] values = new double[16];
+        for (int f = 0; f < values.length; f++) values[f] = base + (f < 8 ? 0 : 80) + ((i * 7 + f * 3) % 11) * 2;
+        return values;
+    }
+
+    private static List<double[]> typed(int count) {
+        var history = new ArrayList<double[]>();
+        for (int i = 0; i < count; i++) history.add(rhythm(100, i));
+        return history;
+    }
+
+    @Test
+    void cutoffMatchesTheSyntheticCalibration() {
+        assertEquals(MlTypingRhythmEvaluation.calibrate(), TypingRhythmPolicy.CUTOFF, 1e-12);
+    }
+
+    @Test
+    void learnsBeforeJudging() {
+        assertEquals(Status.LEARNING, TypingRhythmPolicy.assess(rhythm(300, 0), typed(9)).status());
+    }
+
+    @Test
+    void usualRhythmPassesAndAStrangerStepsUp() {
+        var usual = TypingRhythmPolicy.assess(rhythm(100, 3), typed(12));
+        assertEquals(Status.USUAL, usual.status());
+        assertFalse(usual.stepUp());
+        var stranger = TypingRhythmPolicy.assess(rhythm(180, 3), typed(12));
+        assertEquals(Status.UNUSUAL, stranger.status());
+        assertTrue(stranger.stepUp());
+    }
+
+    @Test
+    void missingRhythmStepsUpOnlyAfterAStreakOfTypedLogins() {
+        assertTrue(TypingRhythmPolicy.assess(null, typed(10)).stepUp());
+        var withManager = new ArrayList<double[]>(typed(12));
+        withManager.add(0, null);
+        assertFalse(TypingRhythmPolicy.assess(null, withManager).stepUp(), "a confirmed autofill ends the streak");
+        assertFalse(TypingRhythmPolicy.assess(null, typed(9)).stepUp());
+        assertEquals(Status.NOT_TYPED, TypingRhythmPolicy.assess(null, Arrays.asList(new double[12][])).status());
+    }
+}

@@ -32,6 +32,10 @@ public class User {
     @Column(name = "security_revision")
     private Long securityRevision;
 
+    // Seoul local time, like login_attempts.attempted_at. Typing rhythm is learned only from logins after it.
+    @Column(name = "password_changed_at")
+    private LocalDateTime passwordChangedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -68,12 +72,18 @@ public class User {
         return password;
     }
 
+    /** Null until the password is first changed. */
+    public LocalDateTime getPasswordChangedAt() {
+        return passwordChangedAt;
+    }
+
     public long getSecurityRevision() {
         return securityRevision == null ? 0 : securityRevision;
     }
 
     public void changePassword(String passwordHash) {
         password = passwordHash;
+        passwordChangedAt = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
         securityRevision = getSecurityRevision() + 1;
     }
 
