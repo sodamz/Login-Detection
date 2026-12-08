@@ -51,6 +51,8 @@ public final class MlRbaEvaluation {
     private static final int MIN_CONFIRMED_LOGINS = 5;
     private static final int HOURS_PER_BUCKET = 4;
     private static final int BASE_MODEL_SAMPLE = 20;
+    /** One in ATTACK_EVERY normal logins with history is also replayed as each simulated attacker. */
+    static final int ATTACK_EVERY = 150;
     /** Non-takeover logins with history kept for the time split: one in SAMPLE_EVERY. */
     private static final int SAMPLE_EVERY = 5;
     /** Folds of the user-grouped cross-validation. */
@@ -124,6 +126,7 @@ public final class MlRbaEvaluation {
         final ArrayDeque<Long> failures = new ArrayDeque<>(2);
         final IntSet ips = new IntSet(), agents = new IntSet(), countries = new IntSet();
         long confirmedCount;
+        int lastConfirmedUa;
         // confirmed logins of the last 30 days: time, hour bucket, user agent
         long[] times = new long[0];
         int[] buckets = new int[0], uas = new int[0];
@@ -163,6 +166,7 @@ public final class MlRbaEvaluation {
         final Map<Group, List<Double>> base = new EnumMap<>(Group.class);
         final Map<Group, long[]> signals = new EnumMap<>(Group.class); // newIp, newUa, newCountry, failures>0, scored
         final List<Sample> samples = new ArrayList<>();
+        AttackSimulation attacks;
         long rows, users, outOfOrder, successes;
         String deployedVersion;
         double v8Cutoff;
@@ -230,6 +234,7 @@ public final class MlRbaEvaluation {
             System.out.printf(Locale.ROOT, "Base model iforest-v2 / trusted-device iforest, NORMAL sampled 1 in %d:%n",
                     BASE_MODEL_SAMPLE);
             ranking("base isolation forest", base);
+            attacks.print();
             System.out.println("Limits: synthesised values (README: plausible but artificial), operator labels cover "
                     + "only noticed takeovers, no second factor or device cookie in the data, geography meaningless.");
         }
@@ -370,6 +375,123 @@ public final class MlRbaEvaluation {
         return months.toString();
     }
 
+    /**
+     * SIMULATED ATTACKS on real accounts: at one in {@link #ATTACK_EVERY} normal logins with history, each attacker
+     * model of Wiefling et al. (after Freeman et al.) logs in with the stolen password at a random moment since the
+     * account's previous attempt, judged against the real history:
+     * naive = an IP of a random ISP somewhere in the world (uniform country, random IP seen there) with a popular user
+     * agent (drawn from recent logins, so by popularity); VPN = knows the victim's country and uses a known attack IP
+     * there (any IP seen there when none), popular user agent; targeted = VPN plus the victim's latest confirmed user
+     * agent. Attacker behaviour is an assumption, so these numbers evaluate only: nothing is trained on them.
+     */
+    static final class AttackSimulation {
+        enum Attacker { NAIVE, VPN, TARGETED }
+
+        private static final int POOL = 2_000, UA_RING = 100_000;
+        final java.util.SplittableRandom random = new java.util.SplittableRandom(2026120802L);
+        private final Map<Integer, int[]> ips = new HashMap<>(), attackIps = new HashMap<>();
+        private final Map<Integer, long[]> ipSeen = new HashMap<>(), attackSeen = new HashMap<>();
+        private final List<Integer> countries = new ArrayList<>();
+        private final int[] uaRing = new int[UA_RING];
+        private long uaCount;
+        private final Map<Attacker, long[]> outcomes = new EnumMap<>(Attacker.class);
+        // per attacker: attacks, challenged, challenged without a device cookie, V10 flags, V8 flags, fallbacks
+        private final Map<Attacker, long[]> stats = new EnumMap<>(Attacker.class);
+        private final long[] owners = new long[3]; // victims' own logins at the same moments: n, challenged, V10 flags
+
+        AttackSimulation(Results results) {
+            results.attacks = this;
+            for (Attacker a : Attacker.values()) {
+                outcomes.put(a, new long[Outcome.values().length]);
+                stats.put(a, new long[6]);
+            }
+        }
+
+        void observe(int ip, int country, int ua, boolean attackIp, boolean success) {
+            if (!ips.containsKey(country)) countries.add(country);
+            add(ips, ipSeen, country, ip);
+            if (attackIp) add(attackIps, attackSeen, country, ip);
+            if (success) uaRing[(int) (uaCount++ % UA_RING)] = ua;
+        }
+
+        private void add(Map<Integer, int[]> pools, Map<Integer, long[]> seen, int country, int ip) {
+            int[] pool = pools.computeIfAbsent(country, key -> new int[POOL]);
+            long n = seen.computeIfAbsent(country, key -> new long[1])[0]++;
+            if (n < POOL) pool[(int) n] = ip;
+            else {
+                long slot = random.nextLong(n + 1);
+                if (slot < POOL) pool[(int) slot] = ip;
+            }
+        }
+
+        private int draw(Map<Integer, int[]> pools, Map<Integer, long[]> seen, int country) {
+            return pools.get(country)[random.nextInt((int) Math.min(POOL, seen.get(country)[0]))];
+        }
+
+        private int popularAgent() {
+            return uaRing[random.nextInt((int) Math.min(UA_RING, uaCount))];
+        }
+
+        void simulate(Replay replay, Account account, long user, long at, int victimCountry, Replay.Verdict owner) {
+            owners[0]++;
+            if (owner.first() != Outcome.ALLOW) owners[1]++;
+            if (Boolean.TRUE.equals(replay.policy.requiresStepUp(owner.ml()))) owners[2]++;
+            long from = account.lastAttemptMs;
+            for (Attacker attacker : Attacker.values()) {
+                long when = from + (long) (random.nextDouble() * Math.max(1, at - from));
+                int hourBucket = LocalDateTime.ofEpochSecond(when / 1000, 0, ZoneOffset.UTC).getHour() / HOURS_PER_BUCKET;
+                long[] stat = stats.get(attacker);
+                int country, ip, ua;
+                if (attacker == Attacker.NAIVE) {
+                    country = countries.get(random.nextInt(countries.size()));
+                    ip = draw(ips, ipSeen, country);
+                } else {
+                    country = victimCountry;
+                    if (attackIps.containsKey(country)) {
+                        ip = draw(attackIps, attackSeen, country);
+                    } else {
+                        ip = draw(ips, ipSeen, country);
+                        stat[5]++;
+                    }
+                }
+                ua = attacker == Attacker.TARGETED ? account.lastConfirmedUa : popularAgent();
+                var verdict = replay.judge(account, user, when, ip, country, ua, hourBucket, null);
+                var noCookie = replay.judge(account, user, when, ip, country, ua, hourBucket, false);
+                outcomes.get(attacker)[verdict.first().ordinal()]++;
+                stat[0]++;
+                if (verdict.first() != Outcome.ALLOW) stat[1]++;
+                if (noCookie.first() != Outcome.ALLOW) stat[2]++;
+                if (Boolean.TRUE.equals(replay.policy.requiresStepUp(verdict.ml()))) stat[3]++;
+                if (Replay.scored(verdict.v8()) >= Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_CUTOFF)) stat[4]++;
+            }
+        }
+
+        void print() {
+            System.out.printf(Locale.ROOT, "%nSIMULATED ATTACKS (assumed attacker behaviour, evaluation only) on %,d real "
+                    + "account moments; the owners' own logins there: %.1f%% challenged, %.1f%% flagged by V10.%n",
+                    owners[0], pct(owners[1], owners[0]), pct(owners[2], owners[0]));
+            System.out.printf(Locale.ROOT, "%-9s %8s %10s %10s %10s %10s", "attacker", "attacks", "challenged",
+                    "no cookie", "V10 flag", "V8 flag");
+            for (Outcome o : Outcome.values()) if (o != Outcome.NO_HISTORY) System.out.printf(Locale.ROOT, " %16s", o);
+            System.out.println();
+            for (Attacker a : Attacker.values()) {
+                long[] s = stats.get(a), c = outcomes.get(a);
+                System.out.printf(Locale.ROOT, "%-9s %8d %9.1f%% %9.1f%% %9.1f%% %9.1f%%", a, s[0], pct(s[1], s[0]),
+                        pct(s[2], s[0]), pct(s[3], s[0]), pct(s[4], s[0]));
+                for (Outcome o : Outcome.values()) {
+                    if (o != Outcome.NO_HISTORY) System.out.printf(Locale.ROOT, " %8d (%5.1f%%)", c[o.ordinal()],
+                            pct(c[o.ordinal()], s[0]));
+                }
+                System.out.println();
+            }
+            System.out.printf(Locale.ROOT, "(challenged: device = user agent seen before, so a copied user agent counts "
+                    + "as trusted; no cookie: the attacker lacks the email-verified device cookie, as in the web "
+                    + "service. V10/V8 flag: score at the step-up cutoff, whatever the rules say. VPN/targeted without "
+                    + "a known attack IP in the victim's country: %d/%d.)%n",
+                    stats.get(Attacker.VPN)[5], stats.get(Attacker.TARGETED)[5]);
+        }
+    }
+
     static double pct(long part, long whole) {
         return whole == 0 ? Double.NaN : 100.0 * part / whole;
     }
@@ -422,7 +544,7 @@ public final class MlRbaEvaluation {
         private final Map<Integer, Map<Long, Integer>> ipFailures = new HashMap<>();
         private final ArrayDeque<long[]> failureQueue = new ArrayDeque<>(); // time, ip hash, user
         private final LoginMlScorer scorer = new LoginMlScorer();
-        private final MlStepUpPolicy policy = new MlStepUpPolicy(true,
+        final MlStepUpPolicy policy = new MlStepUpPolicy(true,
                 Double.parseDouble(MlStepUpPolicy.DEFAULT_V9_CUTOFF), Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_CUTOFF),
                 Double.parseDouble(MlStepUpPolicy.DEFAULT_V9_NOTIFY_CUTOFF),
                 Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_NOTIFY_CUTOFF),
@@ -430,6 +552,7 @@ public final class MlRbaEvaluation {
                 Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_SINGLE_MISMATCH_CUTOFF));
         private final RuleDetectionService rules = new RuleDetectionService(null);
         private final Results results = new Results();
+        private final AttackSimulation attacks = new AttackSimulation(results);
         private long normalSeen, sampled;
 
         Results run(Path zip) throws IOException {
@@ -463,6 +586,7 @@ public final class MlRbaEvaluation {
             boolean success = "True".equals(f[13]), attackIp = "True".equals(f[14]), takeover = "True".equals(f[15]);
             int hourBucket = Integer.parseInt(f[1], 11, 13, 10) / HOURS_PER_BUCKET;
             Account account = accounts.computeIfAbsent(user, key -> new Account());
+            attacks.observe(ip, country, ua, attackIp, success);
             while (!account.failures.isEmpty() && account.failures.peekFirst() < at - FAILURE_WINDOW_MS) {
                 account.failures.pollFirst();
             }
@@ -485,6 +609,7 @@ public final class MlRbaEvaluation {
                 account.countries.add(country);
                 account.confirmedCount++;
                 account.confirm(at, hourBucket, ua);
+                account.lastConfirmedUa = ua;
             }
         }
 
@@ -497,56 +622,39 @@ public final class MlRbaEvaluation {
             }
         }
 
-        private void evaluate(Group group, Account account, long user, long at, int ip, int country, int ua,
-                              int hourBucket) {
-            long[] outcome = results.outcomes.get(group);
+        /** The deployed verdict on one login, computed from the account's history before it. */
+        record Verdict(LoginFeaturesResponse features, long otherAccounts, boolean newCountry, boolean trusted,
+                       LoginMlScorer.Assessment v8, LoginMlScorer.Assessment ml, boolean allowedWithoutMl,
+                       Outcome first) {
+        }
+
+        /**
+         * Judges a login the way the web service would. trustedOverride replaces the user-agent proxy for the device
+         * cookie (null: trusted when the user agent was seen in a confirmed login).
+         */
+        private Verdict judge(Account account, long user, long at, int ip, int country, int ua, int hourBucket,
+                              Boolean trustedOverride) {
             boolean history = account.confirmedCount > 0;
             Long sincePrevious = account.lastAttemptMs == Long.MIN_VALUE ? null
                     : Math.max(0, (at - account.lastAttemptMs) / 1000);
             Boolean newIp = history ? !account.ips.contains(ip) : null;
             Boolean newUa = history ? !account.agents.contains(ua) : null;
-            Boolean trusted = history ? account.agents.contains(ua) : Boolean.FALSE;
+            boolean trusted = trustedOverride != null ? trustedOverride : history && account.agents.contains(ua);
             var features = new LoginFeaturesResponse(null, LocalDateTime.ofEpochSecond(at / 1000, 0, ZoneOffset.UTC),
                     account.failures.size(), sincePrevious, account.confirmedCount, history, newIp, newUa, trusted,
                     behavior(account, at, hourBucket, ua, trusted));
-            if (!history) {
-                outcome[Outcome.NO_HISTORY.ordinal()]++;
-                return;
-            }
+            if (!history) return new Verdict(features, 0, false, false, null, null, false, Outcome.NO_HISTORY);
             var users = ipFailures.get(ip);
             long otherAccounts = users == null ? 0 : users.size() - (users.containsKey(user) ? 1 : 0);
             boolean newCountry = !account.countries.contains(country);
 
             LoginMlScorer.Assessment v8 = scorer.assessBehavior(features, otherAccounts, 0L);
-            LoginMlScorer.Assessment behaviorMl = scorer.assessBehavior(features, otherAccounts, 0L, null, null, newCountry);
-            Boolean mlStepUp = policy.requiresStepUp(behaviorMl);
+            LoginMlScorer.Assessment ml = scorer.assessBehavior(features, otherAccounts, 0L, null, null, newCountry);
+            Boolean mlStepUp = policy.requiresStepUp(ml);
             var network = new NetworkSignalService.Assessment(null, newCountry, null, false, null, List.of());
             RuleDetectionResponse decision = rules.evaluate(features, null, mlStepUp, null, null, network, null);
             boolean allowedWithoutMl = "ALLOW".equals(
                     rules.evaluate(features, null, false, null, null, network, null).recommendedAction());
-            if (group == Group.TAKEOVER || sampled++ % SAMPLE_EVERY == 0) {
-                var row = RbaLoginRiskModel.vector(features, otherAccounts, newCountry);
-                if (row.isPresent()) {
-                    results.samples.add(new Sample(at, user, group, allowedWithoutMl,
-                            v8.status() == LoginMlScorer.Status.SCORED ? v8.score() : Double.NaN, row.get()));
-                }
-            }
-            if (results.deployedVersion == null) results.deployedVersion = behaviorMl.modelVersion();
-
-            long[] signal = results.signals.get(group);
-            if (newIp) signal[0]++;
-            if (newUa) signal[1]++;
-            if (newCountry) signal[2]++;
-            if (!account.failures.isEmpty()) signal[3]++;
-            if (v8.status() == LoginMlScorer.Status.SCORED) {
-                signal[4]++;
-                results.v8.get(group).add(v8.score());
-            }
-            if (group != Group.NORMAL || normalSeen++ % BASE_MODEL_SAMPLE == 0) {
-                var base = scorer.assess(features);
-                if (base.status() == LoginMlScorer.Status.SCORED) results.base.get(group).add(base.score());
-            }
-
             Outcome first;
             if ("RESTRICT_ACCESS".equals(decision.recommendedAction())) first = Outcome.BLOCK;
             else if (decision.riskScore() >= 30 && features.failedAttemptsLast10Minutes() >= 3) first = Outcome.FAILURES;
@@ -558,8 +666,47 @@ public final class MlRbaEvaluation {
             if (first == Outcome.ALLOW != "ALLOW".equals(decision.recommendedAction())) {
                 throw new IllegalStateException("Outcome mapping disagrees with RuleDetectionService");
             }
-            outcome[first.ordinal()]++;
-            if (first == Outcome.ALLOW && !account.failures.isEmpty()) results.failureVariant.get(group)[0]++;
+            return new Verdict(features, otherAccounts, newCountry, trusted, v8, ml, allowedWithoutMl, first);
+        }
+
+        private void evaluate(Group group, Account account, long user, long at, int ip, int country, int ua,
+                              int hourBucket) {
+            long[] outcome = results.outcomes.get(group);
+            Verdict verdict = judge(account, user, at, ip, country, ua, hourBucket, null);
+            outcome[verdict.first().ordinal()]++;
+            if (verdict.first() == Outcome.NO_HISTORY) return;
+            var features = verdict.features();
+            if (group == Group.NORMAL && attacks.random.nextInt(ATTACK_EVERY) == 0) {
+                attacks.simulate(this, account, user, at, country, verdict);
+            }
+            if (group == Group.TAKEOVER || sampled++ % SAMPLE_EVERY == 0) {
+                var row = RbaLoginRiskModel.vector(features, verdict.otherAccounts(), verdict.newCountry());
+                if (row.isPresent()) {
+                    results.samples.add(new Sample(at, user, group, verdict.allowedWithoutMl(),
+                            scored(verdict.v8()), row.get()));
+                }
+            }
+            if (results.deployedVersion == null) results.deployedVersion = verdict.ml().modelVersion();
+
+            long[] signal = results.signals.get(group);
+            if (features.newIp()) signal[0]++;
+            if (features.newUserAgent()) signal[1]++;
+            if (verdict.newCountry()) signal[2]++;
+            if (!account.failures.isEmpty()) signal[3]++;
+            if (verdict.v8().status() == LoginMlScorer.Status.SCORED) {
+                signal[4]++;
+                results.v8.get(group).add(verdict.v8().score());
+            }
+            if (group != Group.NORMAL || normalSeen++ % BASE_MODEL_SAMPLE == 0) {
+                var base = scorer.assess(features);
+                if (base.status() == LoginMlScorer.Status.SCORED) results.base.get(group).add(base.score());
+            }
+            if (verdict.first() == Outcome.ALLOW && !account.failures.isEmpty()) results.failureVariant.get(group)[0]++;
+        }
+
+        static double scored(LoginMlScorer.Assessment assessment) {
+            return assessment != null && assessment.status() == LoginMlScorer.Status.SCORED
+                    ? assessment.score() : Double.NaN;
         }
 
         private static AccountBehavior behavior(Account account, long at, int hourBucket, int ua, boolean trusted) {
