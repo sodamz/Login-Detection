@@ -28,7 +28,7 @@ public final class MlTrustedDeviceAgeComparison {
     private static final double FPR_LIMIT = .035;
     private static final double RECENT_ENROLLMENT_SHARE = .25;
 
-    private enum Profile {
+    enum Profile {
         TRAIN(0L, MlOtpFailureComparison.Profile.TRAINING, .22, .36),
         STRONG(2026122209L, MlOtpFailureComparison.Profile.STRONG, .17, .48),
         WEAK(2026122241L, MlOtpFailureComparison.Profile.WEAK, .27, .20);
@@ -46,7 +46,7 @@ public final class MlTrustedDeviceAgeComparison {
         }
     }
 
-    private enum AgeContext {
+    enum AgeContext {
         RECENT_ENROLLMENT,
         RECENT_RENEWAL,
         AMBIENT_STALE,
@@ -67,7 +67,7 @@ public final class MlTrustedDeviceAgeComparison {
         }
     }
 
-    private record Example(OtpCase otp, Row row, AgeContext context, long enrollment, long lastMfa) {
+    record Example(OtpCase otp, Row row, AgeContext context, long enrollment, long lastMfa) {
         boolean mimic() {
             return Cohort.CONTEXT_MIMIC.name().equals(row.scenario());
         }
@@ -203,7 +203,7 @@ public final class MlTrustedDeviceAgeComparison {
                 training.stream().mapToInt(row -> row.row().label()).toArray());
     }
 
-    private static List<Example> trainingCases(List<Row> rows) {
+    static List<Example> trainingCases(List<Row> rows) {
         return ageOverlay(MlOtpFailureComparison.trainingCases(rows), Profile.TRAIN, TRAINING_AGE_SEED);
     }
 
@@ -220,7 +220,7 @@ public final class MlTrustedDeviceAgeComparison {
                 .toList();
     }
 
-    private static Example simulate(OtpCase otp, Profile profile, SplittableRandom random) {
+    static Example simulate(OtpCase otp, Profile profile, SplittableRandom random) {
         Row row = otp.v7().base();
         boolean mimic = Cohort.CONTEXT_MIMIC.name().equals(row.scenario());
         boolean planted = random.nextDouble() < (mimic ? profile.mimicShift : 0);

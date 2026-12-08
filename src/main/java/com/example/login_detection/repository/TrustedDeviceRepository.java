@@ -14,7 +14,10 @@ import java.util.Optional;
 public interface TrustedDeviceRepository extends JpaRepository<TrustedDevice, Long> {
     @Query("""
             SELECT device.id AS id, device.enrolledAt AS enrolledAt,
-                   device.lastLoginEmailMfaAt AS lastLoginEmailMfaAt
+                   device.lastLoginEmailMfaAt AS lastLoginEmailMfaAt,
+                   device.fingerprintBrowser AS fingerprintBrowser, device.fingerprintOs AS fingerprintOs,
+                   device.fingerprintScreen AS fingerprintScreen, device.fingerprintTimeZone AS fingerprintTimeZone,
+                   device.fingerprintLanguage AS fingerprintLanguage
             FROM TrustedDevice device
             WHERE device.email = :email AND device.tokenDigest = :digest AND device.expiresAt > :now
             """)
@@ -35,5 +38,15 @@ public interface TrustedDeviceRepository extends JpaRepository<TrustedDevice, Lo
         Instant getEnrolledAt();
 
         Instant getLastLoginEmailMfaAt();
+
+        String getFingerprintBrowser();
+
+        String getFingerprintOs();
+
+        String getFingerprintScreen();
+
+        String getFingerprintTimeZone();
+
+        String getFingerprintLanguage();
     }
 }

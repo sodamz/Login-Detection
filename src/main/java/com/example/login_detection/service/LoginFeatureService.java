@@ -26,7 +26,8 @@ public class LoginFeatureService {
             LoginFeaturesResponse features,
             Long otherAccountsFailedSameIp,
             Long trustedDeviceAgeSeconds,
-            Long trustedDeviceLastMfaAgeSeconds
+            Long trustedDeviceLastMfaAgeSeconds,
+            Integer deviceFingerprintMismatches
     ) {
     }
 
@@ -77,7 +78,8 @@ public class LoginFeatureService {
                         current.getEmail(), current.getIpAddress(), at.minusMinutes(FAILURE_WINDOW_MINUTES), at, current.getId())
                 : null;
         return new DetectionFeatures(features, otherAccounts,
-                current.getTrustedDeviceAgeSeconds(), current.getTrustedDeviceLastMfaAgeSeconds());
+                current.getTrustedDeviceAgeSeconds(), current.getTrustedDeviceLastMfaAgeSeconds(),
+                current.getDeviceFingerprintMismatches());
     }
 
     private LoginFeaturesResponse calculate(LoginAttempt current) {

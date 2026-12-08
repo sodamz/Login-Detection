@@ -61,7 +61,8 @@ public class LoginAttemptService {
                 device == null ? null : device.id(),
                 LocalDateTime.ofInstant(attemptedAt, SEOUL),
                 device == null ? null : device.enrollmentAgeSeconds(),
-                device == null ? null : device.lastMfaAgeSeconds()
+                device == null ? null : device.lastMfaAgeSeconds(),
+                device == null ? null : device.fingerprintMismatches()
         );
 
         LoginAttempt saved;

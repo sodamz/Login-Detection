@@ -28,6 +28,18 @@ public class RuleDetectionService {
     public RuleDetectionResponse evaluate(
             LoginFeaturesResponse features
     ) {
+        return evaluate(features, null);
+    }
+
+    /**
+     * fingerprintMismatches counts browser characteristics on a trusted device that differ from those at its
+     * last email verification (null when there is no baseline). Any mismatch turns an otherwise allowed login
+     * into an email step-up. It never adds to the risk score or blocks on its own.
+     */
+    public RuleDetectionResponse evaluate(
+            LoginFeaturesResponse features,
+            Integer fingerprintMismatches
+    ) {
         int score = 0;
         List<String> reasons = new ArrayList<>();
 
@@ -68,6 +80,12 @@ public class RuleDetectionService {
             reasons.add("이메일 인증으로 등록된 기기인지 확인할 수 없습니다.");
         }
 
+        boolean fingerprintChanged = Boolean.TRUE.equals(features.trustedDevice())
+                && fingerprintMismatches != null && fingerprintMismatches > 0;
+        if (fingerprintChanged) {
+            reasons.add("신뢰 기기의 브라우저 특징이 마지막 이메일 인증 때와 " + fingerprintMismatches + "개 다릅니다.");
+        }
+
         String riskLevel;
         String recommendedAction;
 
@@ -80,7 +98,7 @@ public class RuleDetectionService {
         } else if (insufficientData) {
             riskLevel = "INSUFFICIENT_DATA";
             recommendedAction = "REQUIRE_ADDITIONAL_AUTH";
-        } else if (untrustedDevice) {
+        } else if (untrustedDevice || fingerprintChanged) {
             riskLevel = "SUSPICIOUS";
             recommendedAction = "REQUIRE_ADDITIONAL_AUTH";
         } else {
@@ -94,7 +112,8 @@ public class RuleDetectionService {
 
         return new RuleDetectionResponse(
                 features.attemptId(),
-                features.trustedDevice() == null ? "rules-v1" : "rules-v2",
+                features.trustedDevice() == null ? "rules-v1"
+                        : fingerprintMismatches == null ? "rules-v2" : "rules-v3",
                 score,
                 riskLevel,
                 insufficientData,

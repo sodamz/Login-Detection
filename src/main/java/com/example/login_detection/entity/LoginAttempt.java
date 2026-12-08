@@ -56,6 +56,9 @@ public class LoginAttempt {
     @Column(name = "trusted_device_last_mfa_age_seconds", updatable = false)
     private Long trustedDeviceLastMfaAgeSeconds;
 
+    @Column(name = "device_fingerprint_mismatches", updatable = false)
+    private Integer deviceFingerprintMismatches;
+
     @Column(name = "behavior_device_id")
     private Long behaviorDeviceId;
 
@@ -77,7 +80,7 @@ public class LoginAttempt {
             Long behaviorDeviceId
     ) {
         this(email, ipAddress, userAgent, success, trustedDevice, behaviorDeviceId,
-                LocalDateTime.now(ZoneId.of("Asia/Seoul")), null, null);
+                LocalDateTime.now(ZoneId.of("Asia/Seoul")), null, null, null);
     }
 
     public LoginAttempt(
@@ -89,7 +92,8 @@ public class LoginAttempt {
             Long behaviorDeviceId,
             LocalDateTime attemptedAt,
             Long trustedDeviceAgeSeconds,
-            Long trustedDeviceLastMfaAgeSeconds
+            Long trustedDeviceLastMfaAgeSeconds,
+            Integer deviceFingerprintMismatches
     ) {
         this.email = email;
         this.ipAddress = ipAddress;
@@ -101,6 +105,11 @@ public class LoginAttempt {
         this.attemptedAt = attemptedAt;
         this.trustedDeviceAgeSeconds = trustedDeviceAgeSeconds;
         this.trustedDeviceLastMfaAgeSeconds = trustedDeviceLastMfaAgeSeconds;
+        this.deviceFingerprintMismatches = deviceFingerprintMismatches;
+    }
+
+    public Integer getDeviceFingerprintMismatches() {
+        return deviceFingerprintMismatches;
     }
 
     public Long getId() {
