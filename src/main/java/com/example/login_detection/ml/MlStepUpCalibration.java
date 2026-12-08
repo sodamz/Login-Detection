@@ -153,6 +153,7 @@ public final class MlStepUpCalibration {
                 login -> login.c().trustedMimic() && login.c().mismatches() == 0, cutoffs);
         report("Normal - single password typo", evaluation, login -> login.c().singleTypo(), cutoffs);
         takeover(evaluation, cutoffs);
+        network(evaluation, cutoffs);
         System.out.println("\nThese synthetic rates do not establish real-world efficacy or step-up frequency.");
     }
 
@@ -261,6 +262,61 @@ public final class MlStepUpCalibration {
                         + "takeover (mailbox too)=%d (%s) | session only=%d, of which owner notified=%d%n",
                 attacks, entered, percent(entered, attacks), takeover, percent(takeover, attacks),
                 entered - takeover, notified);
+    }
+
+    /**
+     * ASSUMPTIONS, not data: the synthetic logins carry no network, so each login draws one here, independently of
+     * its other features (fixed seed, the same draw for every scenario).
+     * Normal logins: 90% the usual place, 6% another city in the same country, 1% a country already confirmed,
+     * 0.7% the person's own VPN already confirmed - none of these signal - and 2% a new country, 0.3% a new VPN,
+     * which do (2.3% in all).
+     * Attackers: a share connects through a residential proxy or device in the victim's city (no signal: the
+     * scenario parameter, since infostealer crews buy such proxies). The rest connect remotely: 55% from another
+     * country, 35% through a cloud server or VPN (both signal), 10% from another city in the victim's country
+     * (no signal). Impossible travel is not simulated separately: the synthetic logins have no per-account timeline.
+     * RULES_V7 = RULES_V6 plus an email step-up for any login the network signals flag.
+     */
+    private static void network(List<Login> logins, Cutoffs cutoffs) {
+        var random = new SplittableRandom(0x6E37_5167L);
+        double[] draw = logins.stream().mapToDouble(login -> random.nextDouble()).toArray();
+        double normalSignal = .023, remoteSignal = .90;
+        System.out.printf(Locale.ROOT, "%nNetwork signals (ASSUMED network per login: normal logins %.1f%% flagged, "
+                + "remote attackers %.0f%% flagged, local-proxy attackers never)%n", 100 * normalSignal, 100 * remoteSignal);
+        for (String group : List.of("All", "Trusted context mimic")) {
+            System.out.println("  " + group);
+            for (double local : new double[] {.1, .3, .5, .8}) {
+                int attacks = 0, entered6 = 0, entered7 = 0, takeover6 = 0, takeover7 = 0;
+                int normal = 0, stepUp6 = 0, stepUp7 = 0;
+                for (int i = 0; i < logins.size(); i++) {
+                    Login login = logins.get(i);
+                    if (group.startsWith("Trusted") && !login.c().trustedMimic()) continue;
+                    boolean attack = login.c().row().label() == 1;
+                    boolean flagged = attack ? draw[i] >= local && (draw[i] - local) / (1 - local) < remoteSignal
+                            : draw[i] < normalSignal;
+                    Outcome v6 = login.outcome(Policy.RULES_V6, cutoffs);
+                    Outcome v7 = flagged && (v6 == Outcome.ALLOWED || v6 == Outcome.NOTIFIED) ? Outcome.STEP_UP : v6;
+                    if (attack) {
+                        attacks++;
+                        if (!login.stopped(v6)) {
+                            entered6++;
+                            if (login.c().emailAccess()) takeover6++;
+                        }
+                        if (!login.stopped(v7)) {
+                            entered7++;
+                            if (login.c().emailAccess()) takeover7++;
+                        }
+                    } else if (login.trusted()) {
+                        normal++;
+                        if (v6 == Outcome.STEP_UP) stepUp6++;
+                        if (v7 == Outcome.STEP_UP) stepUp7++;
+                    }
+                }
+                System.out.printf(Locale.ROOT, "    local-proxy attackers %2.0f%%: logged in V6=%d -> V7=%d (of %d) | "
+                                + "takeover V6=%d -> V7=%d | trusted-device normal step-up V6=%s -> V7=%s%n",
+                        100 * local, entered6, entered7, attacks, takeover6, takeover7,
+                        percent(stepUp6, normal), percent(stepUp7, normal));
+            }
+        }
     }
 
     private static String percent(int numerator, int denominator) {

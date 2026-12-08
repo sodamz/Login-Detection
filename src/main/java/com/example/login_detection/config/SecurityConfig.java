@@ -78,7 +78,9 @@ public class SecurityConfig {
 
                         .requestMatchers(
                                 HttpMethod.GET,
-                                "/api/auth/csrf"
+                                "/api/auth/csrf",
+                                // Demo location picker; reports enabled=false unless login.network.simulation is on.
+                                "/api/auth/network/simulation"
                         ).permitAll()
 
                         .requestMatchers(
