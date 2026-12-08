@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -39,11 +40,22 @@ class TypingRhythmPolicyTests {
         String data = System.getenv("CMU_KEYSTROKE_CSV");
         Assumptions.assumeTrue(data != null && Files.exists(Path.of(data)), "CMU_KEYSTROKE_CSV not set");
         assertEquals(MlCmuKeystrokeEvaluation.calibrate(Path.of(data)), TypingRhythmPolicy.CUTOFF, 1e-12);
+        assertArrayEquals(MlCmuKeystrokeEvaluation.calibrateEarly(Path.of(data)), TypingRhythmPolicy.EARLY_CUTOFFS, 1e-12);
     }
 
     @Test
     void learnsBeforeJudging() {
-        assertEquals(Status.LEARNING, TypingRhythmPolicy.assess(rhythm(300, 0), typed(9)).status());
+        assertEquals(Status.LEARNING, TypingRhythmPolicy.assess(rhythm(300, 0), typed(4)).status());
+    }
+
+    @Test
+    void judgesFromFiveLoginsWithTheCutoffForThatHistory() {
+        var stranger = TypingRhythmPolicy.assess(rhythm(180, 3), typed(5));
+        assertEquals(Status.UNUSUAL, stranger.status());
+        assertTrue(stranger.reasons().get(0).contains(TypingRhythm.format(TypingRhythmPolicy.EARLY_CUTOFFS[0])));
+        assertEquals(Status.USUAL, TypingRhythmPolicy.assess(rhythm(100, 3), typed(7)).status());
+        assertEquals(TypingRhythmPolicy.CUTOFF, TypingRhythmPolicy.cutoff(TypingRhythmPolicy.MIN_HISTORY));
+        assertEquals(TypingRhythmPolicy.EARLY_CUTOFFS[4], TypingRhythmPolicy.cutoff(TypingRhythmPolicy.MIN_HISTORY - 1));
     }
 
     @Test

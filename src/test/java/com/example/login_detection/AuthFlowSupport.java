@@ -41,6 +41,8 @@ abstract class AuthFlowSupport {
     protected Cookie device;
     // Demo location preset sent with every request (only honoured with login.network.simulation=true).
     protected String simulatedLocation;
+    /** The client address of the next requests; null keeps MockMvc's 127.0.0.1. */
+    protected String remoteAddress;
     // Password key timings sent with the login form (see TypingRhythm); null sends none.
     protected String typing;
 
@@ -118,6 +120,13 @@ abstract class AuthFlowSupport {
 
     protected MockHttpServletRequestBuilder browser(MockHttpServletRequestBuilder request, MockHttpSession session) {
         if (simulatedLocation != null) request.header(NetworkLocator.SIMULATION_HEADER, simulatedLocation);
+        if (remoteAddress != null) {
+            String address = remoteAddress;
+            request.with(r -> {
+                r.setRemoteAddr(address);
+                return r;
+            });
+        }
         return request.session(session).secure(true)
                 .header("User-Agent", USER_AGENT)
                 .header(DeviceFingerprint.TIME_ZONE_HEADER, "Asia/Seoul")

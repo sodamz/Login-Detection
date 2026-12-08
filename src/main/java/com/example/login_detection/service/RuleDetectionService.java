@@ -116,6 +116,24 @@ public class RuleDetectionService {
             NetworkSignalService.Assessment network,
             TypingRhythmPolicy.Assessment typing
     ) {
+        return evaluate(features, fingerprintMismatches, mlStepUp, unexplainedFailures, mlConfirmsSingleMismatch,
+                network, typing, null);
+    }
+
+    /**
+     * youngAccountNewIp is YoungAccountPolicy's verdict (null when switched off): a new IP while the account has few
+     * confirmed logins turns an otherwise allowed login into an email step-up. It never adds to the risk score.
+     */
+    public RuleDetectionResponse evaluate(
+            LoginFeaturesResponse features,
+            Integer fingerprintMismatches,
+            Boolean mlStepUp,
+            Long unexplainedFailures,
+            Boolean mlConfirmsSingleMismatch,
+            NetworkSignalService.Assessment network,
+            TypingRhythmPolicy.Assessment typing,
+            Boolean youngAccountNewIp
+    ) {
         int score = 0;
         List<String> reasons = new ArrayList<>();
 
@@ -186,6 +204,12 @@ public class RuleDetectionService {
             reasons.addAll(typing.reasons());
         }
 
+        boolean youngAccountRisk = Boolean.TRUE.equals(youngAccountNewIp);
+        if (youngAccountRisk) {
+            reasons.add("인증된 로그인이 아직 " + YoungAccountPolicy.CONFIRMED_LOGINS
+                    + "회 미만인 새 계정이 처음 보는 IP에서 접속했습니다(신규 계정 보호 기간).");
+        }
+
         String riskLevel;
         String recommendedAction;
 
@@ -198,7 +222,8 @@ public class RuleDetectionService {
         } else if (insufficientData) {
             riskLevel = "INSUFFICIENT_DATA";
             recommendedAction = "REQUIRE_ADDITIONAL_AUTH";
-        } else if (untrustedDevice || fingerprintChanged || mlRisk || guessedPassword || networkRisk || typingRisk) {
+        } else if (untrustedDevice || fingerprintChanged || mlRisk || guessedPassword || networkRisk || typingRisk
+                || youngAccountRisk) {
             riskLevel = "SUSPICIOUS";
             recommendedAction = "REQUIRE_ADDITIONAL_AUTH";
         } else {
@@ -212,7 +237,8 @@ public class RuleDetectionService {
 
         return new RuleDetectionResponse(
                 features.attemptId(),
-                ruleVersion(features, fingerprintMismatches, mlStepUp, unexplainedFailures, mlConfirmsSingleMismatch, network, typing),
+                ruleVersion(features, fingerprintMismatches, mlStepUp, unexplainedFailures, mlConfirmsSingleMismatch, network, typing,
+                        youngAccountNewIp),
                 score,
                 riskLevel,
                 insufficientData,
@@ -226,9 +252,10 @@ public class RuleDetectionService {
     private static String ruleVersion(
             LoginFeaturesResponse features, Integer fingerprintMismatches, Boolean mlStepUp, Long unexplainedFailures,
             Boolean mlConfirmsSingleMismatch, NetworkSignalService.Assessment network,
-            TypingRhythmPolicy.Assessment typing
+            TypingRhythmPolicy.Assessment typing, Boolean youngAccountNewIp
     ) {
         if (features.trustedDevice() == null) return "rules-v1";
+        if (youngAccountNewIp != null) return "rules-v9";
         if (typing != null) return "rules-v8";
         if (network != null) return "rules-v7";
         if (mlConfirmsSingleMismatch != null) return "rules-v6";
