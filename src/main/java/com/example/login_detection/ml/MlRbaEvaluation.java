@@ -6,6 +6,7 @@ import com.example.login_detection.dto.RuleDetectionResponse;
 import com.example.login_detection.service.NetworkSignalService;
 import com.example.login_detection.service.RuleDetectionService;
 import com.example.login_detection.service.TypingRhythmPolicy;
+import com.example.login_detection.service.YoungAccountPolicy;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -68,7 +69,7 @@ public final class MlRbaEvaluation {
 
     enum Group { TAKEOVER, ATTACK_IP, NORMAL }
 
-    enum Outcome { NO_HISTORY, BLOCK, FAILURES, NEW_IP_AND_UA, UNTRUSTED_DEVICE, NEW_COUNTRY, ML, ALLOW }
+    enum Outcome { NO_HISTORY, BLOCK, FAILURES, NEW_IP_AND_UA, UNTRUSTED_DEVICE, NEW_COUNTRY, ML, YOUNG_ACCOUNT, ALLOW }
 
     private MlRbaEvaluation() {
     }
@@ -186,7 +187,7 @@ public final class MlRbaEvaluation {
             System.out.printf(Locale.ROOT, "PUBLIC DATA: RBA login data set, %,d attempts, %,d accounts, %,d successful "
                     + "(%,d out of time order).%n", rows, users, successes, outOfOrder);
             System.out.println("Successful logins by first deciding check with the deployed ML (" + deployedVersion
-                    + "; rules order: block, failures, new IP+UA, untrusted device, new country, ML; ALLOW = none fired)."
+                    + "; rules order: block, failures, new IP+UA, untrusted device, new country, ML, young account; ALLOW = none fired)."
                     + " V10 was trained on these takeovers, so its ML column is in-sample: use the cross-validation below.");
             System.out.printf(Locale.ROOT, "%-10s %10s", "group", "logins");
             for (Outcome o : Outcome.values()) System.out.printf(Locale.ROOT, " %16s", o);
@@ -447,9 +448,12 @@ public final class MlRbaEvaluation {
             owners[0]++;
             if (owner.first() != Outcome.ALLOW) owners[1]++;
             if (Boolean.TRUE.equals(replay.policy.requiresStepUp(owner.ml()))) owners[2]++;
-            boolean typing = account.confirmedCount >= TypingRhythmPolicy.MIN_HISTORY;
+            long history = account.confirmedCount;
+            boolean typing = history >= TypingRhythmPolicy.EARLY_HISTORY;
             if (typing) owners[3]++;
-            if (owner.first() != Outcome.ALLOW || typing && random.nextDouble() < TYPING_OWNER) owners[4]++;
+            if (owner.first() != Outcome.ALLOW || random.nextDouble() < typingRate(history, Option.BOTH, true, false)) {
+                owners[4]++;
+            }
             long from = account.lastAttemptMs;
             for (Attacker attacker : Attacker.values()) {
                 long when = from + (long) (random.nextDouble() * Math.max(1, at - from));
@@ -480,13 +484,20 @@ public final class MlRbaEvaluation {
                 if (Replay.scored(verdict.v8()) >= Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_CUTOFF)) stat[4]++;
                 boolean challenged = verdict.first() != Outcome.ALLOW;
                 if (typing) stat[6]++;
-                if (challenged || typing && random.nextDouble() < TYPING_NEWCOMER) stat[7]++;
-                if (challenged || typing && random.nextDouble() < TYPING_PRACTICED) stat[8]++;
+                boolean newcomerCaught = challenged
+                        || random.nextDouble() < typingRate(history, Option.BOTH, false, false);
+                if (newcomerCaught) stat[7]++;
+                if (challenged || random.nextDouble() < typingRate(history, Option.BOTH, false, true)) stat[8]++;
+                if (attacker == Attacker.TARGETED) {
+                    int young = history < YoungAccountPolicy.CONFIRMED_LOGINS ? 0 : 2;
+                    byAge[young]++;
+                    if (newcomerCaught) byAge[young + 1]++;
+                }
                 if (typing) {
                     long[] c = typedOnly.computeIfAbsent(attacker, key -> new long[3]);
                     c[0]++;
-                    if (challenged || random.nextDouble() < TYPING_NEWCOMER) c[1]++;
-                    if (challenged || random.nextDouble() < TYPING_PRACTICED) c[2]++;
+                    if (challenged || random.nextDouble() < typingRate(history, Option.BOTH, false, false)) c[1]++;
+                    if (challenged || random.nextDouble() < typingRate(history, Option.BOTH, false, true)) c[2]++;
                 }
             }
         }
@@ -514,8 +525,9 @@ public final class MlRbaEvaluation {
                     + "service. V10/V8 flag: score at the step-up cutoff, whatever the rules say. VPN/targeted without "
                     + "a known attack IP in the victim's country: %d/%d.)%n",
                     stats.get(Attacker.VPN)[5], stats.get(Attacker.TARGETED)[5]);
-            System.out.printf(Locale.ROOT, "With the typing-rhythm check (CMU rates; applies to %.1f%% of these "
-                    + "accounts), same device assumption as 'challenged':%n", pct(owners[3], owners[0]));
+            System.out.printf(Locale.ROOT, "DEPLOYED SYSTEM with the typing-rhythm check (CMU rates per history size, "
+                    + "from %d logins; applies to %.1f%% of these accounts), same device assumption as 'challenged':%n",
+                    TypingRhythmPolicy.EARLY_HISTORY, pct(owners[3], owners[0]));
             System.out.printf(Locale.ROOT, "  owners' own logins challenged: %.1f%% (was %.1f%%)%n",
                     pct(owners[4], owners[0]), pct(owners[1], owners[0]));
             for (Attacker a : Attacker.values()) {
@@ -525,13 +537,19 @@ public final class MlRbaEvaluation {
             }
             System.out.printf(Locale.ROOT, "  TARGETED on accounts where typing applies: %5.1f%% / %5.1f%%%n",
                     typedShare(Attacker.TARGETED, true), typedShare(Attacker.TARGETED, false));
+            System.out.printf(Locale.ROOT, "  TARGETED, just learned, by account age: fewer than %d confirmed logins "
+                    + "%5.1f%% (n=%d), older %5.1f%% (n=%d)%n", YoungAccountPolicy.CONFIRMED_LOGINS,
+                    pct(byAge[1], byAge[0]), byAge[0], pct(byAge[3], byAge[2]), byAge[2]);
             printOptions();
         }
 
         private final Map<Attacker, long[]> typedOnly = new EnumMap<>(Attacker.class);
+        // targeted attackers, deployed system with typing (just learned): young n, caught, older n, caught
+        private final long[] byAge = new long[4];
 
         /**
-         * Options for accounts with fewer than MIN_HISTORY confirmed logins, compared on the same draws:
+         * Options for accounts with fewer than MIN_HISTORY confirmed logins, compared on the same draws and judged
+         * without the young-account rule (Verdict.before), which the options model themselves:
          * CURRENT = typing from MIN_HISTORY logins; EARLY_TYPING = typing from 5 logins with a cutoff per history size
          * that keeps owner flags at 5% (rates measured on CMU across days, split-half); NEW_IP = additionally step up
          * any new IP while the account has fewer than MIN_HISTORY confirmed logins; BOTH = the two together, which
@@ -573,9 +591,9 @@ public final class MlRbaEvaluation {
             }
             for (Option option : Option.values()) {
                 long[] c = options[option.ordinal()];
-                if (owner.first() != Outcome.ALLOW || newIpRule(history, option, owner)
+                if (owner.before() != Outcome.ALLOW || newIpRule(history, option, owner)
                         || ownerDraw < typingRate(history, option, true, false)) c[0]++;
-                boolean caught = targeted.first() != Outcome.ALLOW || newIpRule(history, option, targeted);
+                boolean caught = targeted.before() != Outcome.ALLOW || newIpRule(history, option, targeted);
                 if (caught || newcomerDraw < typingRate(history, option, false, false)) c[1]++;
                 if (caught || practisedDraw < typingRate(history, option, false, true)) c[2]++;
             }
@@ -659,6 +677,7 @@ public final class MlRbaEvaluation {
                 Double.parseDouble(MlStepUpPolicy.DEFAULT_V9_SINGLE_MISMATCH_CUTOFF),
                 Double.parseDouble(MlStepUpPolicy.DEFAULT_V8_SINGLE_MISMATCH_CUTOFF));
         private final RuleDetectionService rules = new RuleDetectionService(null);
+        private final YoungAccountPolicy youngAccount = new YoungAccountPolicy(true);
         private final Results results = new Results();
         private final AttackSimulation attacks = new AttackSimulation(results);
         private long normalSeen, sampled;
@@ -733,7 +752,7 @@ public final class MlRbaEvaluation {
         /** The deployed verdict on one login, computed from the account's history before it. */
         record Verdict(LoginFeaturesResponse features, long otherAccounts, boolean newCountry, boolean trusted,
                        LoginMlScorer.Assessment v8, LoginMlScorer.Assessment ml, boolean allowedWithoutMl,
-                       Outcome first) {
+                       Outcome first, Outcome before) {
         }
 
         /**
@@ -751,7 +770,8 @@ public final class MlRbaEvaluation {
             var features = new LoginFeaturesResponse(null, LocalDateTime.ofEpochSecond(at / 1000, 0, ZoneOffset.UTC),
                     account.failures.size(), sincePrevious, account.confirmedCount, history, newIp, newUa, trusted,
                     behavior(account, at, hourBucket, ua, trusted));
-            if (!history) return new Verdict(features, 0, false, false, null, null, false, Outcome.NO_HISTORY);
+            if (!history) return new Verdict(features, 0, false, false, null, null, false, Outcome.NO_HISTORY,
+                    Outcome.NO_HISTORY);
             var users = ipFailures.get(ip);
             long otherAccounts = users == null ? 0 : users.size() - (users.containsKey(user) ? 1 : 0);
             boolean newCountry = !account.countries.contains(country);
@@ -760,7 +780,8 @@ public final class MlRbaEvaluation {
             LoginMlScorer.Assessment ml = scorer.assessBehavior(features, otherAccounts, 0L, null, null, newCountry);
             Boolean mlStepUp = policy.requiresStepUp(ml);
             var network = new NetworkSignalService.Assessment(null, newCountry, null, false, null, List.of());
-            RuleDetectionResponse decision = rules.evaluate(features, null, mlStepUp, null, null, network, null);
+            RuleDetectionResponse decision = rules.evaluate(features, null, mlStepUp, null, null, network, null,
+                    youngAccount.newIpOnYoungAccount(features));
             boolean allowedWithoutMl = "ALLOW".equals(
                     rules.evaluate(features, null, false, null, null, network, null).recommendedAction());
             Outcome first;
@@ -770,11 +791,13 @@ public final class MlRbaEvaluation {
             else if (!trusted) first = Outcome.UNTRUSTED_DEVICE;
             else if (newCountry) first = Outcome.NEW_COUNTRY;
             else if (Boolean.TRUE.equals(mlStepUp)) first = Outcome.ML;
+            else if (Boolean.TRUE.equals(youngAccount.newIpOnYoungAccount(features))) first = Outcome.YOUNG_ACCOUNT;
             else first = Outcome.ALLOW;
             if (first == Outcome.ALLOW != "ALLOW".equals(decision.recommendedAction())) {
                 throw new IllegalStateException("Outcome mapping disagrees with RuleDetectionService");
             }
-            return new Verdict(features, otherAccounts, newCountry, trusted, v8, ml, allowedWithoutMl, first);
+            return new Verdict(features, otherAccounts, newCountry, trusted, v8, ml, allowedWithoutMl, first,
+                    first == Outcome.YOUNG_ACCOUNT ? Outcome.ALLOW : first);
         }
 
         private void evaluate(Group group, Account account, long user, long at, int ip, int country, int ua,
