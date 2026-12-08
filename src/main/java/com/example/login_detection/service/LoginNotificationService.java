@@ -1,5 +1,6 @@
 package com.example.login_detection.service;
 
+import com.example.login_detection.entity.LoginAttempt;
 import com.example.login_detection.repository.LoginAttemptRepository;
 import com.example.login_detection.repository.TrustedDeviceRepository;
 import com.example.login_detection.repository.UserRepository;
@@ -62,27 +63,57 @@ public class LoginNotificationService {
     public void notifyOwner(String accountEmail, Long attemptId, HttpServletRequest request) {
         String email = accountEmail.trim().toLowerCase(java.util.Locale.ROOT);
         try {
-            byte[] bytes = new byte[32];
-            random.nextBytes(bytes);
-            String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-            var attempt = transactions.execute(status -> loginAttemptRepository.findByIdAndEmail(attemptId, email)
-                    .map(found -> {
-                        found.issueReportToken(hash(token));
-                        return found;
-                    })
-                    .orElse(null));
-            if (attempt == null) {
+            var link = issueReportLink(attemptId, email);
+            if (link == null) {
                 return;
             }
-            var fingerprint = DeviceFingerprint.from(request);
-            String device = Objects.requireNonNullElse(fingerprint.browser(), "알 수 없는 브라우저")
-                    + " / " + Objects.requireNonNullElse(fingerprint.os(), "알 수 없는 OS");
-            emailService.sendNewLoginNotice(email, attempt.getAttemptedAt().format(WHEN), attempt.getIpAddress(),
-                    device, baseUrl + "?report=" + token);
+            emailService.sendNewLoginNotice(email, link.attempt().getAttemptedAt().format(WHEN),
+                    link.attempt().getIpAddress(), device(request), link.url());
         } catch (RuntimeException exception) {
             log.warn("새 로그인 알림을 보내지 못했습니다. attemptId={}, 예외 유형={}",
                     attemptId, exception.getClass().getSimpleName());
         }
+    }
+
+    /**
+     * Tells the owner that a security setting changed in the session of login {@code attemptId}, with a
+     * "this wasn't me" link for that login. {@code recipient} is the address to warn, e.g. the old address after an
+     * email change. Never fails the change itself.
+     */
+    public void notifySecurityChange(String recipient, Long attemptId, String change, HttpServletRequest request) {
+        try {
+            var link = attemptId == null ? null : issueReportLink(attemptId, null);
+            emailService.sendSecurityChangeNotice(recipient, change, LocalDateTime.now(SEOUL).format(WHEN),
+                    device(request), link == null ? null : link.url());
+        } catch (RuntimeException exception) {
+            log.warn("보안 변경 알림을 보내지 못했습니다. attemptId={}, 예외 유형={}",
+                    attemptId, exception.getClass().getSimpleName());
+        }
+    }
+
+    private record ReportLink(LoginAttempt attempt, String url) {
+    }
+
+    /** Stores a new one-time token on the login (replacing an earlier one) and returns its link. */
+    private ReportLink issueReportLink(Long attemptId, String email) {
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        var attempt = transactions.execute(status -> (email == null
+                ? loginAttemptRepository.findById(attemptId)
+                : loginAttemptRepository.findByIdAndEmail(attemptId, email))
+                .map(found -> {
+                    found.issueReportToken(hash(token));
+                    return found;
+                })
+                .orElse(null));
+        return attempt == null ? null : new ReportLink(attempt, baseUrl + "?report=" + token);
+    }
+
+    private static String device(HttpServletRequest request) {
+        var fingerprint = DeviceFingerprint.from(request);
+        return Objects.requireNonNullElse(fingerprint.browser(), "알 수 없는 브라우저")
+                + " / " + Objects.requireNonNullElse(fingerprint.os(), "알 수 없는 OS");
     }
 
     /** Returns false when the link is unknown, expired or already used. */

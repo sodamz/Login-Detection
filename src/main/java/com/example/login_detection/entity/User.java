@@ -35,10 +35,6 @@ public class User {
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
-    // WebAuthn user handle (base64url, 64 random bytes). Null until the first passkey is registered.
-    @Column(name = "passkey_user_handle", length = 100, unique = true)
-    private String passkeyUserHandle;
-
     // JPA 사용을 위한 기본 생성자
     protected User() {
     }
@@ -89,14 +85,6 @@ public class User {
     /** Signs out every session of the account, e.g. after the owner reports a login that was not theirs. */
     public void endAllSessions() {
         securityRevision = getSecurityRevision() + 1;
-    }
-
-    public String getPasskeyUserHandle() {
-        return passkeyUserHandle;
-    }
-
-    public void assignPasskeyUserHandle(String handle) {
-        passkeyUserHandle = handle;
     }
 
     public LocalDateTime getCreatedAt() {

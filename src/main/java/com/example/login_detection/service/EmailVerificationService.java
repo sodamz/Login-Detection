@@ -209,7 +209,7 @@ public class EmailVerificationService {
     }
 
     /**
-     * Marks a pending login as verified after a second factor (email code or passkey) succeeded.
+     * Marks a pending login as verified after its emailed code succeeded.
      * Returns only after the database has stored it.
      */
     public void markLoginVerified(String email, Long attemptId) {

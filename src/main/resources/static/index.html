@@ -54,51 +54,14 @@
         </section>
         <section id="mfa" class="screen" aria-labelledby="mfa-title" hidden>
           <h1 id="mfa-title" tabindex="-1">이메일 인증</h1>
-          <p class="subtitle" id="mfa-subtitle">가입한 이메일로 인증번호를 받아 로그인을 완료하세요.</p>
+          <p class="subtitle">가입한 이메일로 인증번호를 받아 로그인을 완료하세요.</p>
           <form id="mfa-form">
             <button type="button" class="secondary send-button" id="send-code">인증번호 받기</button>
-            <label for="mfa-code" id="mfa-code-label">인증번호</label>
+            <label for="mfa-code">인증번호</label>
             <input id="mfa-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="숫자 6자리" required disabled>
             <button type="submit" id="verify-code" class="primary" disabled>인증하고 로그인</button>
           </form>
           <button type="button" class="text-button alternate" data-logout>다른 계정으로 로그인</button>
-        </section>
-        <section id="passkey" class="screen" aria-labelledby="passkey-title" hidden>
-          <h1 id="passkey-title" tabindex="-1">패스키 확인</h1>
-          <p class="subtitle" id="passkey-subtitle">평소와 다른 점이 있어 본인 확인이 필요해요. 이 노트북의 Windows Hello PIN으로 확인해 주세요.</p>
-          <button type="button" class="primary" id="passkey-verify">Windows Hello로 확인</button>
-          <details class="passkey-recovery" id="passkey-recovery">
-            <summary>노트북을 잃어버렸거나 패스키를 쓸 수 없나요?</summary>
-            <form id="passkey-recovery-form">
-              <label for="passkey-recovery-code">복구 코드</label>
-              <input id="passkey-recovery-code" name="code" autocomplete="one-time-code" maxlength="20" placeholder="abcde-fghjk" required>
-              <button type="submit" class="secondary">복구 코드로 새 패스키 등록</button>
-            </form>
-          </details>
-          <button type="button" class="text-button alternate" data-logout>다른 계정으로 로그인</button>
-        </section>
-        <section id="passkey-setup" class="screen" aria-labelledby="passkey-setup-title" hidden>
-          <h1 id="passkey-setup-title" tabindex="-1">패스키 등록</h1>
-          <p class="subtitle" id="passkey-setup-subtitle">이 서비스는 로그인할 때마다 패스키로 확인해요. 이 노트북에 패스키를 등록하면 로그인이 완료돼요.</p>
-          <div id="passkey-setup-step">
-            <details class="pin-guide" open>
-              <summary>Windows Hello PIN을 길게 설정해 주세요</summary>
-              <p>패스키는 이 노트북의 Windows Hello PIN으로 잠겨요. 노트북을 잃어버렸을 때 PIN이 짧으면 다른 사람이 맞힐 수 있어요. 서버는 PIN 길이를 확인할 수 없으니 직접 길게 설정해 주세요.</p>
-              <ol>
-                <li><strong>설정 › 계정 › 로그인 옵션 › PIN(Windows Hello)</strong>을 열어요.</li>
-                <li><strong>PIN 변경</strong>을 누르고 <strong>문자 및 기호 포함</strong>을 체크해요.</li>
-                <li><strong>문자를 섞어 8자 이상</strong>으로 정해요. 예: 생일이나 1234 같은 숫자는 피해 주세요.</li>
-              </ol>
-              <p>PIN은 이 노트북 안에서만 확인되고 서버로 전송되지 않아요.</p>
-            </details>
-            <button type="button" class="primary" id="passkey-register">이 노트북에 패스키 등록</button>
-          </div>
-          <div id="passkey-codes" class="account-change-proof" hidden>
-            <p class="security-help">복구 코드예요. 지금 한 번만 보여줘요. 노트북을 잃어버리면 이 코드 하나로 새 노트북에 패스키를 등록할 수 있으니 노트북이 아닌 안전한 곳에 적어 두세요.</p>
-            <ol class="recovery-list" id="passkey-codes-list"></ol>
-            <button type="button" class="primary" id="passkey-codes-done">보관했어요</button>
-          </div>
-          <button type="button" class="text-button alternate" id="passkey-setup-logout" data-logout>다른 계정으로 로그인</button>
         </section>
         <section id="login-report" class="screen" aria-labelledby="login-report-title" hidden>
           <h1 id="login-report-title" tabindex="-1">본인 로그인이 아닌가요?</h1>
@@ -106,6 +69,7 @@
           <button type="button" class="primary" id="login-report-confirm">내가 아니에요</button>
           <button type="button" class="text-button alternate" id="login-report-cancel">본인이 맞아요</button>
         </section>
+
         <section id="done" class="screen" aria-labelledby="done-title" hidden>
           <span class="done-icon" aria-hidden="true">✓</span>
           <h1 id="done-title" tabindex="-1">로그인 완료</h1>
@@ -119,18 +83,10 @@
               <dd id="member-session-status">로그인됨</dd>
             </div>
             <div id="member-session-mfa" hidden>
-              <dt>추가 인증</dt>
+              <dt>이메일 추가 인증</dt>
               <dd id="member-mfa-status"></dd>
             </div>
           </dl>
-          <aside class="passkey-nudge" id="passkey-nudge" aria-labelledby="passkey-nudge-title" hidden>
-            <h2 id="passkey-nudge-title">패스키로 계정을 더 안전하게</h2>
-            <p>이메일까지 해킹되면 이메일 인증번호만으로는 계정을 지킬 수 없어요. 패스키를 등록하면 평소와 다른 로그인일 때 이 노트북의 Windows Hello PIN으로 확인해요.</p>
-            <div class="nudge-actions">
-              <button type="button" class="primary" id="passkey-nudge-start">패스키 등록하기</button>
-              <button type="button" class="text-button" id="passkey-nudge-later">나중에</button>
-            </div>
-          </aside>
           <button type="button" class="secondary member-security" id="open-account-settings">계정 보안</button>
           <section class="member-history" aria-labelledby="member-history-title">
             <div class="history-heading">
@@ -151,7 +107,6 @@
           <div class="tabs" role="group" aria-label="변경할 계정 정보">
             <button type="button" data-account-change="password" aria-controls="password-change-panel" aria-pressed="true">비밀번호 변경</button>
             <button type="button" data-account-change="email" aria-controls="email-change-panel" aria-pressed="false">이메일 변경</button>
-            <button type="button" data-account-change="passkeys" aria-controls="passkey-panel" aria-pressed="false">패스키</button>
           </div>
           <div id="password-change-panel">
             <button type="button" class="secondary send-button" id="send-password-change-code">현재 이메일로 인증번호 받기</button>
@@ -183,31 +138,6 @@
             </form>
             <button type="button" class="text-button alternate" id="restart-email-change" hidden>처음부터 다시 시작</button>
           </div>
-          <div id="passkey-panel" hidden>
-            <p class="security-status" id="passkey-status">패스키 목록을 불러오는 중이에요.</p>
-            <ul class="passkey-list" id="passkey-list" aria-label="등록한 패스키"></ul>
-            <button type="button" class="secondary send-button" id="add-passkey">이 기기에 패스키 추가</button>
-            <form id="add-passkey-form" class="account-change-proof" hidden>
-              <label for="add-passkey-code">현재 이메일 인증번호</label>
-              <input id="add-passkey-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="숫자 6자리" required>
-              <button type="submit" class="primary">Windows Hello로 패스키 등록</button>
-            </form>
-            <button type="button" class="text-button" id="new-passkey-codes">복구 코드 새로 발급</button>
-            <div id="settings-passkey-codes" class="account-change-proof" hidden>
-              <p class="security-help">새 복구 코드예요. 지금 한 번만 보여주고, 이전 코드는 더 이상 쓸 수 없어요.</p>
-              <ol class="recovery-list" id="settings-passkey-codes-list"></ol>
-            </div>
-            <details class="pin-guide">
-              <summary>Windows Hello PIN을 길게 설정해 주세요</summary>
-              <p>패스키는 이 노트북의 Windows Hello PIN으로 잠겨요. 노트북을 잃어버렸을 때 PIN이 짧으면 다른 사람이 맞힐 수 있어요. 서버는 PIN 길이를 확인할 수 없으니 직접 길게 설정해 주세요.</p>
-              <ol>
-                <li><strong>설정 › 계정 › 로그인 옵션 › PIN(Windows Hello)</strong>을 열어요.</li>
-                <li><strong>PIN 변경</strong>을 누르고 <strong>문자 및 기호 포함</strong>을 체크해요.</li>
-                <li><strong>문자를 섞어 8자 이상</strong>으로 정해요. 예: 생일이나 1234 같은 숫자는 피해 주세요.</li>
-              </ol>
-              <p>PIN은 이 노트북 안에서만 확인되고 서버로 전송되지 않아요.</p>
-            </details>
-          </div>
           <button type="button" class="secondary account-back" id="close-account-settings">로그인 상태로 돌아가기</button>
         </section>
         <p id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true" hidden></p>
@@ -216,7 +146,7 @@
     <aside class="hero" aria-label="이상 로그인 탐지">
       <div class="hero-copy">
         <p class="hero-title">이상 로그인<br>탐지 시스템</p>
-        <p class="hero-description">로그인 환경을 분석하고, 필요할 때 패스키나 이메일로 한 번 더 확인해요.</p>
+        <p class="hero-description">로그인 환경을 분석하고, 필요할 때 이메일로 한 번 더 확인해요.</p>
       </div>
     </aside>
   </main>

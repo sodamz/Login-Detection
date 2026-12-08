@@ -2,6 +2,8 @@ package com.example.login_detection.controller;
 
 import com.example.login_detection.config.AccountPrincipal;
 import com.example.login_detection.service.AccountVerificationService;
+import com.example.login_detection.service.LoginAttemptService;
+import com.example.login_detection.service.LoginNotificationService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -30,15 +32,19 @@ import java.util.Map;
 @RequestMapping("/api/auth/account")
 public class AccountSecurityController {
     private final AccountVerificationService verification;
-    public AccountSecurityController(AccountVerificationService verification) {
+    private final LoginNotificationService notices;
+
+    public AccountSecurityController(AccountVerificationService verification, LoginNotificationService notices) {
         this.verification = verification;
+        this.notices = notices;
     }
 
     @PostMapping("/password/send")
     public Map<String, String> sendPasswordCode(
             @AuthenticationPrincipal AccountPrincipal principal, HttpServletRequest request
     ) {
-        verification.sendPasswordCode(principal, sessionId(principal, request));
+        String sessionId = sessionId(principal, request);
+        verification.sendPasswordCode(principal, sessionId);
         return result("CODE_SENT", "현재 이메일로 인증번호를 보냈습니다.");
     }
 
@@ -48,7 +54,10 @@ public class AccountSecurityController {
             @Valid @RequestBody PasswordChange body,
             Authentication authentication, HttpServletRequest request, HttpServletResponse response
     ) {
-        verification.changePassword(principal, sessionId(principal, request), body.code(), body.newPassword());
+        String sessionId = sessionId(principal, request);
+        Long attemptId = attemptId(request);
+        verification.changePassword(principal, sessionId, body.code(), body.newPassword());
+        notices.notifySecurityChange(principal.getUsername(), attemptId, "비밀번호를 변경했습니다", request);
         new SecurityContextLogoutHandler().logout(request, response, authentication);
         return result("RELOGIN_REQUIRED", "비밀번호를 변경했습니다. 새 비밀번호로 다시 로그인하세요.");
     }
@@ -58,7 +67,8 @@ public class AccountSecurityController {
             @AuthenticationPrincipal AccountPrincipal principal,
             @Valid @RequestBody EmailChange body, HttpServletRequest request
     ) {
-        verification.sendCurrentEmailCode(principal, sessionId(principal, request), body.newEmail());
+        String sessionId = sessionId(principal, request);
+        verification.sendCurrentEmailCode(principal, sessionId, body.newEmail());
         return result("CURRENT_EMAIL_CODE_SENT", "현재 이메일로 인증번호를 보냈습니다.");
     }
 
@@ -77,7 +87,12 @@ public class AccountSecurityController {
             @Valid @RequestBody Code body,
             Authentication authentication, HttpServletRequest request, HttpServletResponse response
     ) {
-        verification.changeEmail(principal, sessionId(principal, request), body.code());
+        String sessionId = sessionId(principal, request);
+        Long attemptId = attemptId(request);
+        String oldEmail = principal.getUsername();
+        verification.changeEmail(principal, sessionId, body.code());
+        // Warn the old address: the new one may belong to whoever made the change.
+        notices.notifySecurityChange(oldEmail, attemptId, "로그인 이메일을 변경했습니다", request);
         new SecurityContextLogoutHandler().logout(request, response, authentication);
         return result("RELOGIN_REQUIRED", "이메일을 변경했습니다. 새 이메일로 다시 로그인하세요.");
     }
@@ -104,6 +119,12 @@ public class AccountSecurityController {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "다시 로그인하세요.");
         }
         return session.getId();
+    }
+
+    private static Long attemptId(HttpServletRequest request) {
+        var session = request.getSession(false);
+        return session != null && session.getAttribute(LoginAttemptService.SESSION_ATTEMPT_ID) instanceof Long id
+                ? id : null;
     }
 
     private static Map<String, String> result(String status, String message) {

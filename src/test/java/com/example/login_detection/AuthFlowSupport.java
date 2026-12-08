@@ -3,7 +3,6 @@ package com.example.login_detection;
 import com.example.login_detection.service.DeviceFingerprint;
 import com.example.login_detection.service.EmailService;
 import com.example.login_detection.service.EmailVerificationService;
-import com.example.login_detection.service.PasskeyService;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.mockito.ArgumentCaptor;
@@ -31,8 +30,8 @@ import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-/** MockMvc client for the passkey flows: signup, login, email codes and a software passkey. */
-abstract class PasskeyFlowSupport {
+/** MockMvc client for the login flows: signup, login and emailed codes. */
+abstract class AuthFlowSupport {
     static final String PASSWORD = "Correct-horse-battery";
     static final String USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
             + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -46,59 +45,17 @@ abstract class PasskeyFlowSupport {
     @Autowired
     protected EmailVerificationService verification;
 
-    @Autowired
-    protected PasskeyService passkeys;
-
     @MockitoBean
     protected EmailService email;
 
     @BeforeEach
     void forgetRateLimits() {
         ((Map<?, ?>) ReflectionTestUtils.getField(verification, "states")).clear();
-        ((Map<?, ?>) ReflectionTestUtils.getField(passkeys, "failures")).clear();
-    }
-
-    protected void enroll(String address, SoftAuthenticator key) throws Exception {
-        forgetRateLimits();
-        var session = new MockHttpSession();
-        login(session, address);
-        assertEquals(200, verifyEmail(session, address).getStatus());
-        assertEquals(200, register(session, key).getStatus());
-    }
-
-    /** Registration options from some other site: the stranger's key exists but was never registered here. */
-    protected static String unrelatedRegistration() {
-        return "{\"challenge\":\"AAAA\",\"rp\":{\"id\":\"localhost\"},\"user\":{\"id\":\"AAAA\"}}";
-    }
-
-    protected int verifyWith(MockHttpSession session, SoftAuthenticator key) throws Exception {
-        var options = send(session, "/api/auth/passkey/options", null);
-        assertEquals(200, options.getStatus(), options.getContentAsString());
-        return send(session, "/api/auth/passkey/verify", key.authenticate(options.getContentAsString())).getStatus();
-    }
-
-    protected MockHttpServletResponse register(MockHttpSession session, SoftAuthenticator key) throws Exception {
-        var options = send(session, "/api/auth/passkey/register/options", null);
-        assertEquals(200, options.getStatus(), options.getContentAsString());
-        JsonNode creation = body(options);
-        assertEquals("platform", creation.path("authenticatorSelection").path("authenticatorAttachment").asString());
-        assertEquals("required", creation.path("authenticatorSelection").path("userVerification").asString());
-        return send(session, "/api/auth/passkey/register", key.register(options.getContentAsString(), "테스트 노트북"));
-    }
-
-    /** Adds a passkey from account settings, which needs the code emailed to the current address. */
-    protected MockHttpServletResponse registerFromSettings(MockHttpSession session, SoftAuthenticator key, String code)
-            throws Exception {
-        var options = send(session, "/api/auth/passkey/register/options", json.writeValueAsString(Map.of("code", code)));
-        if (options.getStatus() != 200) {
-            return options;
-        }
-        return send(session, "/api/auth/passkey/register", key.register(options.getContentAsString(), "설정에서 추가"));
     }
 
     protected void signup(String address) throws Exception {
         var response = send(new MockHttpSession(), "/api/auth/signup",
-                json.writeValueAsString(Map.of("email", address, "username", "Passkey", "password", PASSWORD)));
+                json.writeValueAsString(Map.of("email", address, "username", "Member", "password", PASSWORD)));
         assertEquals(2, response.getStatus() / 100, response.getContentAsString());
     }
 

@@ -1,9 +1,6 @@
 package com.example.login_detection.controller;
 
 import org.springframework.security.core.Authentication;
-import com.example.login_detection.config.AccountPrincipal;
-import com.example.login_detection.config.SecurityConfig;
-import com.example.login_detection.service.PasskeyService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -14,34 +11,15 @@ import java.util.Map;
 @RequestMapping("/api/auth")
 public class AuthStatusController {
 
-    private final PasskeyService passkeyService;
-
-    public AuthStatusController(PasskeyService passkeyService) {
-        this.passkeyService = passkeyService;
-    }
-
     @GetMapping("/status")
     public Map<String, Object> status(Authentication authentication) {
-        boolean fullAccess = has(authentication, "FULL_ACCESS");
-        boolean setup = has(authentication, "PASSKEY_SETUP");
-        Long accountId = authentication.getPrincipal() instanceof AccountPrincipal principal
-                ? principal.accountId() : null;
-
-        // A pending login resumes with the same step the login response named.
-        String method = SecurityConfig.secondStep(accountId, passkeyService);
+        boolean fullAccess = authentication.getAuthorities().stream()
+                .anyMatch(granted -> granted.getAuthority().equals("FULL_ACCESS"));
 
         return Map.of(
                 "email", authentication.getName(),
-                "status", fullAccess ? "AUTHENTICATED" : setup ? "PASSKEY_SETUP_REQUIRED" : "MFA_REQUIRED",
-                "fullAccess", fullAccess,
-                "method", method,
-                "passkeyRequired", passkeyService.isRequired(),
-                "passkeySetupRequired", setup || (!fullAccess && passkeyService.isRequired() && !method.equals("PASSKEY"))
+                "status", fullAccess ? "AUTHENTICATED" : "MFA_REQUIRED",
+                "fullAccess", fullAccess
         );
-    }
-
-    private static boolean has(Authentication authentication, String authority) {
-        return authentication.getAuthorities().stream()
-                .anyMatch(granted -> granted.getAuthority().equals(authority));
     }
 }

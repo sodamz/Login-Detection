@@ -152,6 +152,7 @@ public final class MlStepUpCalibration {
         report("Trusted context mimic - fingerprint fully spoofed", evaluation,
                 login -> login.c().trustedMimic() && login.c().mismatches() == 0, cutoffs);
         report("Normal - single password typo", evaluation, login -> login.c().singleTypo(), cutoffs);
+        takeover(evaluation, cutoffs);
         System.out.println("\nThese synthetic rates do not establish real-world efficacy or step-up frequency.");
     }
 
@@ -238,6 +239,28 @@ public final class MlStepUpCalibration {
                     policy, stopped, attacks, percent(stopped, attacks), warned, stepUp, normal,
                     percent(stepUp, normal), notified, percent(notified, normal), blocked);
         }
+    }
+
+    /**
+     * What a missed attacker can do after the login, under RULES_V6. The second factor is an emailed code, so an
+     * attacker who also controls the victim's mailbox passes a step-up and can then change the password or email
+     * (both need a code from the current mailbox). One without the mailbox keeps only the session.
+     */
+    private static void takeover(List<Login> logins, Cutoffs cutoffs) {
+        int attacks = 0, entered = 0, takeover = 0, notified = 0;
+        for (Login login : logins) {
+            if (login.c().row().label() != 1) continue;
+            attacks++;
+            Outcome outcome = login.outcome(Policy.RULES_V6, cutoffs);
+            if (login.stopped(outcome)) continue;
+            entered++;
+            if (login.c().emailAccess()) takeover++;
+            else if (outcome == Outcome.NOTIFIED) notified++;
+        }
+        System.out.printf(Locale.ROOT, "%nAfter a missed login, RULES_V6: attacks=%d logged in=%d (%s) | "
+                        + "takeover (mailbox too)=%d (%s) | session only=%d, of which owner notified=%d%n",
+                attacks, entered, percent(entered, attacks), takeover, percent(takeover, attacks),
+                entered - takeover, notified);
     }
 
     private static String percent(int numerator, int denominator) {

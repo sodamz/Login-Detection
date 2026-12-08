@@ -34,6 +34,19 @@ public class EmailService {
                         + "본인이 요청한 경우에만 입력하고, 인증번호를 다른 사람에게 공유하지 마세요.");
     }
 
+    public void sendSecurityChangeNotice(String recipient, String change, String when, String device, String reportLink) {
+        send(recipient, "[Login Detection] 계정 보안 변경 알림",
+                "계정에서 보안 설정이 바뀌었습니다.\n\n"
+                        + "변경 내용: " + change + "\n"
+                        + "시간: " + when + "\n"
+                        + "기기: " + device + "\n\n"
+                        + "본인이 한 일이라면 이 메일은 무시하세요.\n"
+                        + (reportLink == null ? ""
+                        : "\n본인이 아니라면 아래 링크를 열어 '내가 아니에요'를 누르세요.\n"
+                        + "모든 기기에서 로그아웃되고, 신뢰한 기기도 모두 해제됩니다.\n"
+                        + reportLink + "\n"));
+    }
+
     public void sendNewLoginNotice(String recipient, String when, String address, String device, String reportLink) {
         send(recipient, "[Login Detection] 새 로그인 알림",
                 "계정에 평소와 다른 패턴의 로그인이 있었습니다.\n\n"

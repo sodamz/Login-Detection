@@ -1,6 +1,5 @@
 package com.example.login_detection.controller;
 
-import com.example.login_detection.config.AccountPrincipal;
 import com.example.login_detection.service.LoginAttemptService;
 import com.example.login_detection.service.TrustedDeviceService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,7 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
-/** Shared by the passkey and email-code steps: checks the pending login and completes it. */
+/** Checks a pending login waiting for its emailed code and completes it. */
 @Component
 class PendingLogin {
     private final TrustedDeviceService trustedDeviceService;
@@ -31,11 +30,6 @@ class PendingLogin {
 
     HttpSession requirePendingSession(Authentication authentication, HttpServletRequest request) {
         return requireSession(authentication, request, "MFA_PENDING");
-    }
-
-    /** A login that passed its first checks and must now register a passkey before it gets full access. */
-    HttpSession requireSetupSession(Authentication authentication, HttpServletRequest request) {
-        return requireSession(authentication, request, "PASSKEY_SETUP");
     }
 
     static boolean has(Authentication authentication, String authority) {
@@ -73,13 +67,6 @@ class PendingLogin {
         return attemptId;
     }
 
-    static Long accountId(Authentication authentication) {
-        if (authentication.getPrincipal() instanceof AccountPrincipal principal) {
-            return principal.accountId();
-        }
-        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "다시 로그인하세요.");
-    }
-
     /** Raises the pending session to full access after its second factor succeeded, and trusts this browser. */
     void complete(
             Authentication authentication, Long attemptId, HttpServletRequest request, HttpServletResponse response
@@ -88,14 +75,6 @@ class PendingLogin {
 
         Long deviceId = trustedDeviceService.trust(authentication.getName(), request, response);
         loginAttemptService.confirmSuccessfulLogin(authentication.getName(), attemptId, deviceId);
-    }
-
-    /**
-     * Moves a pending login whose email code or recovery code succeeded to the passkey registration step.
-     * The browser is not trusted and the login is not confirmed until the passkey is registered.
-     */
-    void requirePasskeySetup(Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
-        elevate(authentication, "PASSKEY_SETUP", request, response);
     }
 
     private void elevate(
