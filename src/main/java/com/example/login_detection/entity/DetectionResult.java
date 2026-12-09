@@ -103,16 +103,6 @@ public class DetectionResult {
     @Column(name = "analyzed_at", nullable = false, updatable = false)
     private LocalDateTime analyzedAt;
 
-    @Column(name = "ml_model_version", length = 80)
-    private String mlModelVersion;
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "ml_status", length = 30)
-    private LoginMlScorer.Status mlStatus;
-
-    @Column(name = "ml_score")
-    private Double mlScore;
-
     @Column(name = "behavior_ml_model_version", length = 80)
     private String behaviorMlModelVersion;
 
@@ -129,7 +119,6 @@ public class DetectionResult {
     public DetectionResult(
             String email,
             RuleDetectionResponse result,
-            LoginMlScorer.Assessment ml,
             LoginMlScorer.Assessment behaviorMl,
             Long otherAccountsFailedSameIp,
             Long loginEmailFailuresLast30Minutes,
@@ -169,9 +158,6 @@ public class DetectionResult {
             this.deviceHourFrequency = behavior.deviceHourFrequency();
         }
 
-        this.mlModelVersion = ml.modelVersion();
-        this.mlStatus = ml.status();
-        this.mlScore = ml.score();
         this.behaviorMlModelVersion = behaviorMl.modelVersion();
         this.behaviorMlStatus = behaviorMl.status();
         this.behaviorMlScore = behaviorMl.score();

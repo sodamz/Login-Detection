@@ -68,7 +68,6 @@ public class DetectionResultService {
                 : loginEmailFailureHistory.countBefore(email, features.attemptedAt());
         Long enrollmentAge = detection.trustedDeviceAgeSeconds();
         Long lastMfaAge = detection.trustedDeviceLastMfaAgeSeconds();
-        LoginMlScorer.Assessment ml = loginMlScorer.assess(features);
         NetworkSignalService.Assessment network =
                 features.attemptId() == null ? null : networkSignals.assess(email, features.attemptId());
         LoginMlScorer.Assessment behaviorMl = loginMlScorer.assessBehavior(features, otherAccounts, otpFailures,
@@ -88,7 +87,7 @@ public class DetectionResultService {
 
         DetectionResult saved =
                 detectionResultRepository.saveAndFlush(
-                        new DetectionResult(email, result, ml, behaviorMl, otherAccounts, otpFailures,
+                        new DetectionResult(email, result, behaviorMl, otherAccounts, otpFailures,
                                 enrollmentAge, lastMfaAge)
                 );
 
