@@ -50,6 +50,11 @@ public interface LoginAttemptRepository
 
     List<LoginAttempt> findTop10ByEmailOrderByAttemptedAtDescIdDesc(String email);
 
+    // Admin dashboard: every account's latest attempts, and failed passwords, within a time window.
+    List<LoginAttempt> findTop40ByAttemptedAtGreaterThanEqualOrderByAttemptedAtDescIdDesc(LocalDateTime since);
+
+    long countBySuccessFalseAndAttemptedAtGreaterThanEqual(LocalDateTime since);
+
     // Logins that reached full access, newest first: where the account owner usually connects from.
     List<LoginAttempt> findTop50ByEmailAndBehaviorConfirmedAtIsNotNullAndIdLessThanOrderByAttemptedAtDescIdDesc(
             String email, Long id);

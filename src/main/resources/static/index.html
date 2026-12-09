@@ -95,6 +95,7 @@
             </div>
           </dl>
           <button type="button" class="secondary member-security" id="open-account-settings">계정 보안</button>
+          <button type="button" class="secondary member-security" id="open-admin" hidden>탐지 대시보드</button>
           <section class="member-history" aria-labelledby="member-history-title">
             <div class="history-heading">
               <div>
@@ -146,6 +147,50 @@
             <button type="button" class="text-button alternate" id="restart-email-change" hidden>처음부터 다시 시작</button>
           </div>
           <button type="button" class="secondary account-back" id="close-account-settings">로그인 상태로 돌아가기</button>
+        </section>
+        <section id="admin" class="screen" aria-labelledby="admin-title" hidden>
+          <div class="admin-heading">
+            <div>
+              <h1 id="admin-title" tabindex="-1">탐지 대시보드</h1>
+              <p class="subtitle">로그인 시도마다 어떤 신호가 잡혔고 어떻게 판정했는지 보여줘요. 이메일과 IP는 일부만 표시해요.</p>
+            </div>
+            <div class="admin-controls">
+              <label for="admin-window">기간</label>
+              <select id="admin-window">
+                <option value="1">최근 1시간</option>
+                <option value="24" selected>최근 24시간</option>
+                <option value="168">최근 7일</option>
+              </select>
+              <button type="button" class="secondary" id="admin-refresh">새로고침</button>
+              <button type="button" class="text-button" id="close-admin">돌아가기</button>
+            </div>
+          </div>
+          <p class="admin-updated" id="admin-updated" role="status"></p>
+          <div class="admin-tiles" id="admin-tiles" aria-label="판정 요약"></div>
+          <div class="admin-panels">
+            <section class="admin-panel" aria-labelledby="admin-decisions-title">
+              <h2 id="admin-decisions-title">판정 비율</h2>
+              <p class="admin-panel-note">비밀번호가 맞은 로그인만 규칙으로 판정해요.</p>
+              <div id="admin-decisions"></div>
+            </section>
+            <section class="admin-panel" aria-labelledby="admin-signals-title">
+              <h2 id="admin-signals-title">많이 잡힌 위험 신호</h2>
+              <p class="admin-panel-note">판정한 로그인 중 이 신호가 있었던 건수예요. 한 로그인에 신호가 여러 개일 수 있어요.</p>
+              <ol class="signal-bars" id="admin-signals"></ol>
+            </section>
+          </div>
+          <section class="admin-panel" aria-labelledby="admin-recent-title">
+            <h2 id="admin-recent-title">최근 로그인 시도</h2>
+            <p class="admin-panel-note">행을 누르면 판정 사유가 펼쳐져요. 새로 들어온 시도는 잠깐 강조돼요. 규칙 점수는 30점 이상이면 추가 인증, 60점 이상이면 차단이에요. 점수가 낮아도 미등록 기기·위치 같은 신호 하나만으로 추가 인증할 수 있어요.</p>
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr><th scope="col">시간</th><th scope="col">계정</th><th scope="col">접속 위치</th><th scope="col">브라우저</th><th scope="col" class="num">규칙 점수</th><th scope="col">판정</th><th scope="col">잡힌 신호</th></tr>
+                </thead>
+                <tbody id="admin-recent"></tbody>
+              </table>
+            </div>
+          </section>
         </section>
         <p id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true" hidden></p>
       </div>

@@ -1,5 +1,6 @@
 package com.example.login_detection.controller;
 
+import com.example.login_detection.config.AdminAccess;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -11,6 +12,12 @@ import java.util.Map;
 @RequestMapping("/api/auth")
 public class AuthStatusController {
 
+    private final AdminAccess adminAccess;
+
+    public AuthStatusController(AdminAccess adminAccess) {
+        this.adminAccess = adminAccess;
+    }
+
     @GetMapping("/status")
     public Map<String, Object> status(Authentication authentication) {
         boolean fullAccess = authentication.getAuthorities().stream()
@@ -19,7 +26,8 @@ public class AuthStatusController {
         return Map.of(
                 "email", authentication.getName(),
                 "status", fullAccess ? "AUTHENTICATED" : "MFA_REQUIRED",
-                "fullAccess", fullAccess
+                "fullAccess", fullAccess,
+                "admin", adminAccess.isAdmin(authentication)
         );
     }
 }
