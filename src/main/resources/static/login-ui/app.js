@@ -733,6 +733,22 @@ function renderAdminDashboard(data) {
   if (focused) adminRecent.querySelector(`.admin-row[data-attempt-id="${focused}"]`)?.focus();
 }
 
+// V10 scores are tiny probabilities (its step-up cutoff is about 0.003), so a raw "0.00" could hide a score
+// over the cutoff. Show the score as a multiple of the cutoff instead; the raw values stay in the tooltip.
+function mlLabel(attempt) {
+  const ratio = attempt.mlCutoffRatio;
+  if (ratio == null) return null;
+  const times = ratio >= 10 ? Math.round(ratio).toLocaleString("ko-KR")
+    : ratio >= 0.1 ? ratio.toFixed(1)
+    : "0.1 미만";
+  const over = ratio >= 1;
+  const cutoff = attempt.mlScore / ratio;
+  return el("span", {
+    className: "admin-sub ml-ratio" + (over ? " is-over" : ""),
+    title: `ML 점수 ${attempt.mlScore.toPrecision(3)} · 추가 인증 기준 ${cutoff.toPrecision(3)}`,
+  }, `ML ${over ? "기준 초과" : "정상"} · ${times}배`);
+}
+
 function adminRows(attempt, isNew) {
   const [label, icon] = decisionLabels[attempt.decision] ?? decisionLabels.UNKNOWN;
   const date = new Date(attempt.attemptedAt);
@@ -747,7 +763,7 @@ function adminRows(attempt, isNew) {
     el("td", {}, attempt.network || "위치 정보 없음", el("span", { className: "admin-sub" }, attempt.ipAddress)),
     el("td", {}, attempt.browser || "알 수 없음"),
     el("td", { className: "num" }, attempt.riskScore ?? "-",
-      attempt.mlScore != null ? el("span", { className: "admin-sub" }, "ML " + attempt.mlScore.toFixed(2)) : null),
+      mlLabel(attempt)),
     el("td", {}, el("span", { className: "decision-badge", dataset: { decision: attempt.decision, icon } }, label),
       decisionNote ? el("span", { className: "admin-sub" }, decisionNote) : null),
     el("td", {}, attempt.signals.length

@@ -55,6 +55,11 @@ class AdminDashboardFlowTests extends AuthFlowSupport {
         assertTrue(strings(adminRow.path("signals")).contains("인증 기록 부족"), adminRow.toString());
         assertFalse(adminRow.path("reasons").isEmpty());
 
+        for (JsonNode attempt : dashboard.path("recent")) {
+            assertEquals(attempt.path("mlScore").isNull(), attempt.path("mlCutoffRatio").isNull(),
+                    "every ML score comes with its multiple of the cutoff: " + attempt);
+        }
+
         JsonNode failed = row(dashboard, "mb***@example.test");
         assertEquals("FAILED_PASSWORD", failed.path("decision").asString());
         assertTrue(failed.path("riskScore").isNull());

@@ -103,6 +103,15 @@ public class MlStepUpPolicy {
         return atOrAbove(assessment, singleMismatchCutoffs);
     }
 
+    /**
+     * The score at or above which a model's login gets an ML step-up, or null when the policy is disabled or the
+     * model has no cutoff. Model scores are probabilities on very different scales (V10's cutoff is about 0.003),
+     * so screens show a score as a multiple of this cutoff rather than as a raw number.
+     */
+    public Double stepUpCutoff(String modelVersion) {
+        return enabled && modelVersion != null ? cutoffs.get(modelVersion) : null;
+    }
+
     /** Returns null when the policy is disabled, so callers can record that ML was not consulted. */
     public Boolean requiresStepUp(LoginMlScorer.Assessment assessment) {
         if (!enabled) {

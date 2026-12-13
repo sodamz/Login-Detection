@@ -397,6 +397,8 @@ form > label:not(:first-child) { margin-top: 17px; }
 @media (prefers-reduced-motion: reduce) { .admin-row.is-new td { animation: none; } }
 .admin-row time { white-space: nowrap; font-weight: 700; }
 .admin-sub { display: block; color: var(--muted); font-size: .8rem; }
+.ml-ratio { white-space: nowrap; }
+.ml-ratio.is-over { color: #8b202e; font-weight: 700; }
 .decision-badge {
   display: inline-flex;
   align-items: center;

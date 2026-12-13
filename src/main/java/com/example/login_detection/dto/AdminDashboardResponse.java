@@ -24,7 +24,9 @@ public record AdminDashboardResponse(
 
     /**
      * One login attempt. decision is ALLOW, REQUIRE_ADDITIONAL_AUTH, RESTRICT_ACCESS, FAILED_PASSWORD or
-     * UNKNOWN; riskScore, riskLevel, mlScore and reasons are null for a wrong password.
+     * UNKNOWN; riskScore, riskLevel, mlScore and reasons are null for a wrong password. mlCutoffRatio is mlScore
+     * divided by that model's step-up cutoff: 1 or more means the model alone asked for a step-up. It is null when
+     * the model gave no score or ML step-up is off.
      */
     public record Attempt(
             long attemptId,
@@ -38,6 +40,7 @@ public record AdminDashboardResponse(
             Integer riskScore,
             String riskLevel,
             Double mlScore,
+            Double mlCutoffRatio,
             List<String> signals,
             List<String> reasons
     ) {
