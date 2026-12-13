@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class AdminDashboardMaskingTests {
 
@@ -20,6 +21,15 @@ class AdminDashboardMaskingTests {
         assertEquals("203.0.*.*", AdminDashboardService.maskIp("203.0.113.7"));
         assertEquals("2001:db8:****", AdminDashboardService.maskIp("2001:db8:85a3::8a2e:370:7334"));
         assertEquals("***", AdminDashboardService.maskIp("not-an-ip"));
+    }
+
+    @Test
+    void mlScoresAreShownAsAMultipleOfTheStepUpCutoff() {
+        assertEquals(2.0, AdminDashboardService.cutoffRatio(0.006, 0.003), 1e-9);
+        assertEquals(0.5, AdminDashboardService.cutoffRatio(0.0015, 0.003), 1e-9);
+        assertNull(AdminDashboardService.cutoffRatio(null, 0.003), "no score, nothing to compare");
+        assertNull(AdminDashboardService.cutoffRatio(0.2, null), "no cutoff: ML step-up off or unknown model");
+        assertNull(AdminDashboardService.cutoffRatio(0.2, 0.0));
     }
 
     @Test

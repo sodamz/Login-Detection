@@ -204,4 +204,8 @@ public class DetectionResult {
     public Double getBehaviorMlScore() {
         return behaviorMlScore;
     }
+
+    public String getBehaviorMlModelVersion() {
+        return behaviorMlModelVersion;
+    }
 }

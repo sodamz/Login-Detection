@@ -7,6 +7,7 @@ import com.example.login_detection.dto.AdminDashboardResponse.Totals;
 import com.example.login_detection.entity.DetectionResult;
 import com.example.login_detection.entity.LoginAttempt;
 import com.example.login_detection.entity.TrustStatus;
+import com.example.login_detection.ml.MlStepUpPolicy;
 import com.example.login_detection.repository.DetectionResultRepository;
 import com.example.login_detection.repository.LoginAttemptRepository;
 import org.springframework.stereotype.Service;
@@ -65,10 +66,13 @@ public class AdminDashboardService {
 
     private final LoginAttemptRepository attempts;
     private final DetectionResultRepository results;
+    private final MlStepUpPolicy mlPolicy;
 
-    public AdminDashboardService(LoginAttemptRepository attempts, DetectionResultRepository results) {
+    public AdminDashboardService(LoginAttemptRepository attempts, DetectionResultRepository results,
+                                 MlStepUpPolicy mlPolicy) {
         this.attempts = attempts;
         this.results = results;
+        this.mlPolicy = mlPolicy;
     }
 
     @Transactional(readOnly = true)
@@ -119,7 +123,7 @@ public class AdminDashboardService {
         return analyses.stream().filter(result -> action.equals(result.getRecommendedAction())).count();
     }
 
-    private static Attempt toAttempt(LoginAttempt attempt, DetectionResult result) {
+    private Attempt toAttempt(LoginAttempt attempt, DetectionResult result) {
         // byAttempt holds right-password logins only, so a wrong password shows no score or reasons.
         String decision;
         if (!attempt.isSuccess()) decision = "FAILED_PASSWORD";
@@ -139,9 +143,17 @@ public class AdminDashboardService {
                 result == null ? null : result.getRiskScore(),
                 result == null ? null : result.getRiskLevel(),
                 result == null ? null : result.getBehaviorMlScore(),
+                result == null ? null : cutoffRatio(result.getBehaviorMlScore(),
+                        mlPolicy.stepUpCutoff(result.getBehaviorMlModelVersion())),
                 reasons == null ? List.of() : Signal.of(reasons).stream().map(signal -> signal.label).toList(),
                 reasons
         );
+    }
+
+    /** The score as a multiple of the step-up cutoff; null when either is missing. */
+    static Double cutoffRatio(Double score, Double cutoff) {
+        if (score == null || cutoff == null || !(cutoff > 0)) return null;
+        return score / cutoff;
     }
 
     /** "minji.kim@example.com" becomes "mi***@example.com": enough to tell demo accounts apart on screen. */
