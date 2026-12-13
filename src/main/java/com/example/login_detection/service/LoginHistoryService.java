@@ -96,12 +96,13 @@ public class LoginHistoryService {
         return new Attempt(id, time, browser, Outcome.UNKNOWN, EmailVerification.UNKNOWN, network);
     }
 
-    private static String place(NetworkLocation network) {
+    static String place(NetworkLocation network) {
         if (network == null) return null;
         return network.located() ? network.place() + " · " + network.kind().label() : network.kind().label();
     }
 
-    private String browserName(String userAgent) {
+    static String browserName(String userAgent) {
+        if (userAgent == null) return null;
         String agent = userAgent.toLowerCase(Locale.ROOT);
         if (agent.contains("edg/") || agent.contains("edge/") || agent.contains("edga/") || agent.contains("edgios/")) return "Edge";
         if (agent.contains("opr/") || agent.contains("opera/")) return "Opera";

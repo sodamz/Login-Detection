@@ -62,7 +62,8 @@ function showScreen(id, { email = "", focus = true } = {}) {
   }
   if (currentScreen === "done" && id !== "done") clearMemberStatus();
   if (currentScreen === "account-settings" && id !== "account-settings") resetAccountSettings();
-  if (id !== "done" && id !== "account-settings") memberEmail = "";
+  if (currentScreen === "admin" && id !== "admin") stopAdminDashboard();
+  if (id !== "done" && id !== "account-settings" && id !== "admin") memberEmail = "";
   currentScreen = id;
   content.dataset.screen = id;
   byId("loading").hidden = true;
@@ -83,7 +84,9 @@ function showScreen(id, { email = "", focus = true } = {}) {
     byId("account-identity").hidden = !memberEmail;
     byId("account").hidden = false;
     refreshMemberStatus();
+    checkAdmin();
   }
+  if (id === "admin") startAdminDashboard();
   showNotice("");
   if (focus) byId(id + "-title").focus();
 }
@@ -297,7 +300,7 @@ async function run(action, fallback, messages = {}) {
     await action();
   } catch (error) {
     const expected = error instanceof ApiError;
-    if (expected && error.status === 401 && ["mfa", "done", "account-settings"].includes(currentScreen)) {
+    if (expected && error.status === 401 && ["mfa", "done", "account-settings", "admin"].includes(currentScreen)) {
       showScreen("login");
       showNotice("로그인 세션이 만료됐어요. 다시 로그인해 주세요.", "error");
     } else {
@@ -579,6 +582,205 @@ async function restoreSession() {
     content.setAttribute("aria-busy", "false");
   }
 }
+
+// Admin detection dashboard: shown to accounts listed in login.admin.emails. Refreshes every few seconds so a
+// login made in another browser during a demo shows up on its own.
+const ADMIN_REFRESH_MS = 5000;
+const decisionLabels = {
+  ALLOW: ["바로 허용", "✓"],
+  REQUIRE_ADDITIONAL_AUTH: ["추가 인증", "!"],
+  RESTRICT_ACCESS: ["차단", "✕"],
+  FAILED_PASSWORD: ["비밀번호 틀림", "–"],
+  UNKNOWN: ["판정 없음", "?"],
+};
+const timeFormat = new Intl.DateTimeFormat("ko-KR", {
+  month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit",
+  hour12: false, timeZone: "Asia/Seoul",
+});
+const adminRecent = byId("admin-recent");
+let adminTimer;
+let adminRequest;
+let adminSeen;
+const adminOpen = new Set();
+
+async function checkAdmin() {
+  byId("open-admin").hidden = true;
+  try {
+    const result = await api("/status");
+    byId("open-admin").hidden = !(result?.admin && currentScreen === "done");
+  } catch {
+    // The dashboard button simply stays hidden.
+  }
+}
+
+function startAdminDashboard() {
+  adminSeen = undefined;
+  adminOpen.clear();
+  refreshAdminDashboard();
+}
+
+function stopAdminDashboard() {
+  clearTimeout(adminTimer);
+  adminTimer = undefined;
+  adminRequest?.abort();
+  adminRequest = undefined;
+  adminRecent.replaceChildren();
+}
+
+async function refreshAdminDashboard() {
+  clearTimeout(adminTimer);
+  adminRequest?.abort();
+  const request = new AbortController();
+  adminRequest = request;
+  try {
+    const response = await fetch("/api/admin/dashboard?hours=" + byId("admin-window").value, {
+      cache: "no-store", credentials: "same-origin", signal: request.signal,
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) throw new ApiError(response.status, payload);
+    if (currentScreen !== "admin") return;
+    renderAdminDashboard(payload);
+    byId("admin-updated").textContent =
+      "마지막 갱신 " + timeFormat.format(new Date(payload.generatedAt)) + " · 5초마다 자동으로 갱신돼요.";
+  } catch (error) {
+    if (request.signal.aborted) return;
+    if (error instanceof ApiError && error.status === 401) {
+      showScreen("login");
+      showNotice("로그인 세션이 만료됐어요. 다시 로그인해 주세요.", "error");
+      return;
+    }
+    if (error instanceof ApiError && error.status === 403) {
+      showScreen("done");
+      showNotice("관리자 계정만 탐지 대시보드를 볼 수 있어요.", "error");
+      return;
+    }
+    byId("admin-updated").textContent = "대시보드를 불러오지 못했어요. 잠시 후 다시 시도할게요.";
+  } finally {
+    if (adminRequest === request) adminRequest = undefined;
+  }
+  if (currentScreen === "admin") adminTimer = setTimeout(refreshAdminDashboard, ADMIN_REFRESH_MS);
+}
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "dataset") Object.assign(node.dataset, value);
+    else if (key in node) node[key] = value;
+    else node.setAttribute(key, value);
+  }
+  node.append(...children.filter((child) => child !== null && child !== undefined));
+  return node;
+}
+
+function percent(part, whole) {
+  return whole ? Math.round((part / whole) * 100) + "%" : "0%";
+}
+
+function renderAdminDashboard(data) {
+  const t = data.totals;
+  const tile = (label, value, note) =>
+    el("dl", { className: "admin-tile" }, el("dt", {}, label), el("dd", {}, String(value), note ? el("small", {}, note) : null));
+  byId("admin-tiles").replaceChildren(
+    tile("판정한 로그인", t.analyzed, "비밀번호가 맞은 시도"),
+    tile("바로 허용", t.allowed, percent(t.allowed, t.analyzed)),
+    tile("추가 인증 요청", t.stepUp, `${t.stepUpVerified}건 이메일 인증 완료`),
+    tile("차단", t.restricted, percent(t.restricted, t.analyzed)),
+    tile("비밀번호 틀림", t.failedPasswords, "규칙 판정 전 단계"),
+  );
+
+  const decisions = [
+    ["ALLOW", t.allowed], ["REQUIRE_ADDITIONAL_AUTH", t.stepUp], ["RESTRICT_ACCESS", t.restricted],
+  ];
+  const decisionBox = byId("admin-decisions");
+  if (!t.analyzed) {
+    decisionBox.replaceChildren(el("p", { className: "admin-empty" }, "이 기간에 판정한 로그인이 없어요."));
+  } else {
+    decisionBox.replaceChildren(
+      el("div", { className: "decision-bar", role: "img",
+        "aria-label": decisions.map(([key, n]) => `${decisionLabels[key][0]} ${n}건`).join(", ") },
+        ...decisions.filter(([, n]) => n > 0).map(([key, n]) =>
+          el("span", { dataset: { decision: key }, style: `flex: ${n}`, title: `${decisionLabels[key][0]} ${n}건` }))),
+      el("ul", { className: "decision-legend" },
+        ...decisions.map(([key, n]) => el("li", { dataset: { decision: key } },
+          el("i", { "aria-hidden": "true" }), el("span", {}, decisionLabels[key][0]),
+          el("b", {}, `${n}건 · ${percent(n, t.analyzed)}`)))),
+    );
+  }
+
+  const signals = data.signals.filter((signal) => signal.count > 0).sort((a, b) => b.count - a.count);
+  const top = signals[0]?.count || 1;
+  byId("admin-signals").replaceChildren(...(signals.length
+    ? signals.map((signal) => el("li", {},
+        el("span", {}, signal.label),
+        el("span", { className: "signal-track", title: `${signal.label} ${signal.count}건` },
+          el("span", { className: "signal-fill", style: `width: ${(signal.count / top) * 82}%` }),
+          el("b", {}, `${signal.count}건`))))
+    : [el("li", { className: "admin-empty" }, "이 기간에 잡힌 위험 신호가 없어요.")]));
+
+  const focused = document.activeElement?.closest?.(".admin-row")?.dataset.attemptId;
+  const firstLoad = adminSeen === undefined;
+  const seen = adminSeen ?? new Set();
+  const rows = [];
+  for (const attempt of data.recent) {
+    const isNew = !firstLoad && !seen.has(attempt.attemptId);
+    seen.add(attempt.attemptId);
+    rows.push(...adminRows(attempt, isNew));
+  }
+  adminSeen = seen;
+  adminRecent.replaceChildren(...(rows.length ? rows
+    : [el("tr", {}, el("td", { colSpan: 7, className: "admin-empty" }, "이 기간에 로그인 시도가 없어요."))]));
+  // Every refresh rebuilds the rows; keep keyboard focus on the row it was on.
+  if (focused) adminRecent.querySelector(`.admin-row[data-attempt-id="${focused}"]`)?.focus();
+}
+
+function adminRows(attempt, isNew) {
+  const [label, icon] = decisionLabels[attempt.decision] ?? decisionLabels.UNKNOWN;
+  const date = new Date(attempt.attemptedAt);
+  const open = adminOpen.has(attempt.attemptId);
+  const hasReasons = attempt.reasons?.length > 0;
+  const decisionNote = attempt.decision === "REQUIRE_ADDITIONAL_AUTH"
+    ? (attempt.emailVerified ? "이메일 인증 완료" : "인증 안 함")
+    : null;
+  const row = el("tr", { className: "admin-row" + (isNew ? " is-new" : ""), dataset: { attemptId: attempt.attemptId } },
+    el("td", {}, el("time", { dateTime: attempt.attemptedAt }, Number.isNaN(date.getTime()) ? "-" : timeFormat.format(date))),
+    el("td", {}, attempt.email),
+    el("td", {}, attempt.network || "위치 정보 없음", el("span", { className: "admin-sub" }, attempt.ipAddress)),
+    el("td", {}, attempt.browser || "알 수 없음"),
+    el("td", { className: "num" }, attempt.riskScore ?? "-",
+      attempt.mlScore != null ? el("span", { className: "admin-sub" }, "ML " + attempt.mlScore.toFixed(2)) : null),
+    el("td", {}, el("span", { className: "decision-badge", dataset: { decision: attempt.decision, icon } }, label),
+      decisionNote ? el("span", { className: "admin-sub" }, decisionNote) : null),
+    el("td", {}, attempt.signals.length
+      ? el("div", { className: "signal-chips" }, ...attempt.signals.map((signal) => el("span", {}, signal)))
+      : el("span", { className: "admin-sub" }, attempt.decision === "FAILED_PASSWORD" ? "판정 전" : "없음")),
+  );
+  if (!hasReasons) return [row];
+
+  row.tabIndex = 0;
+  row.setAttribute("aria-expanded", String(open));
+  const detail = el("tr", { className: "admin-reasons", hidden: !open },
+    el("td", { colSpan: 7 }, el("ul", {}, ...attempt.reasons.map((reason) => el("li", {}, reason)))));
+  const toggle = () => {
+    const expanded = row.getAttribute("aria-expanded") !== "true";
+    row.setAttribute("aria-expanded", String(expanded));
+    detail.hidden = !expanded;
+    if (expanded) adminOpen.add(attempt.attemptId);
+    else adminOpen.delete(attempt.attemptId);
+  };
+  row.addEventListener("click", toggle);
+  row.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      toggle();
+    }
+  });
+  return [row, detail];
+}
+
+byId("open-admin").addEventListener("click", () => showScreen("admin"));
+byId("close-admin").addEventListener("click", () => showScreen("done"));
+byId("admin-refresh").addEventListener("click", () => refreshAdminDashboard());
+byId("admin-window").addEventListener("change", () => startAdminDashboard());
 
 loadDemoLocations();
 

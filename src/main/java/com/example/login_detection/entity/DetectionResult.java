@@ -7,6 +7,7 @@ import jakarta.persistence.*;
 
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.List;
 
 @Entity
 @Table(
@@ -170,5 +171,37 @@ public class DetectionResult {
 
     public LocalDateTime getAnalyzedAt() {
         return analyzedAt;
+    }
+
+    public Long getAttemptId() {
+        return attemptId;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public String getRuleVersion() {
+        return ruleVersion;
+    }
+
+    public int getRiskScore() {
+        return riskScore;
+    }
+
+    public String getRiskLevel() {
+        return riskLevel;
+    }
+
+    public String getRecommendedAction() {
+        return recommendedAction;
+    }
+
+    public List<String> getReasons() {
+        return reasons.isEmpty() ? List.of() : List.of(reasons.split("\n"));
+    }
+
+    public Double getBehaviorMlScore() {
+        return behaviorMlScore;
     }
 }
