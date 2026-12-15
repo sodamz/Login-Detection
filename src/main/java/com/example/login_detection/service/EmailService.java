@@ -1,22 +1,52 @@
 package com.example.login_detection.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.json.JsonMapper;
 
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Sends the app's mail. By default through SMTP (spring.mail.*). When login.mail.brevo-api-key is set, mail goes
+ * through Brevo's HTTPS API instead: hosts such as Render's free tier block the SMTP ports.
+ */
 @Service
 public class EmailService {
 
+    static final String BREVO_URL = "https://api.brevo.com/v3/smtp/email";
+
     private final JavaMailSender mailSender;
     private final String senderAddress;
+    private final String brevoApiKey;
+    private final URI brevoUrl;
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    private final JsonMapper json = JsonMapper.builder().build();
 
+    @Autowired
     public EmailService(
             JavaMailSender mailSender,
-            @Value("${spring.mail.username}") String senderAddress
+            @Value("${spring.mail.username}") String senderAddress,
+            @Value("${login.mail.brevo-api-key:}") String brevoApiKey
     ) {
+        this(mailSender, senderAddress, brevoApiKey, URI.create(BREVO_URL));
+    }
+
+    EmailService(JavaMailSender mailSender, String senderAddress, String brevoApiKey, URI brevoUrl) {
         this.mailSender = mailSender;
         this.senderAddress = senderAddress;
+        this.brevoApiKey = brevoApiKey == null ? "" : brevoApiKey.trim();
+        this.brevoUrl = brevoUrl;
     }
 
     public void sendVerificationCode(String recipient, String code) {
@@ -61,11 +91,41 @@ public class EmailService {
     }
 
     private void send(String recipient, String subject, String text) {
+        if (!brevoApiKey.isEmpty()) {
+            sendThroughBrevo(recipient, subject, text);
+            return;
+        }
         var message = new SimpleMailMessage();
         message.setFrom(senderAddress);
         message.setTo(recipient);
         message.setSubject(subject);
         message.setText(text);
         mailSender.send(message);
+    }
+
+    private void sendThroughBrevo(String recipient, String subject, String text) {
+        String body = json.writeValueAsString(Map.of(
+                "sender", Map.of("name", "Login Detection", "email", senderAddress),
+                "to", List.of(Map.of("email", recipient)),
+                "subject", subject,
+                "textContent", text));
+        HttpRequest request = HttpRequest.newBuilder(brevoUrl)
+                .timeout(Duration.ofSeconds(15))
+                .header("api-key", brevoApiKey)
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        try {
+            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() / 100 != 2) {
+                throw new MailSendException("Brevo refused the mail: HTTP " + response.statusCode());
+            }
+        } catch (IOException exception) {
+            throw new MailSendException("Brevo could not be reached", exception);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new MailSendException("Interrupted while sending mail", exception);
+        }
     }
 }

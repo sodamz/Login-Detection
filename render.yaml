@@ -1,0 +1,23 @@
+# Render Blueprint: New > Blueprint, pick this repository, then fill in the values marked sync: false.
+services:
+  - type: web
+    name: login-detection
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /api/auth/csrf
+    envVars:
+      - key: DB_URL
+        sync: false
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: MAIL_USERNAME
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
